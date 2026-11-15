@@ -13,12 +13,9 @@
   --l-ahead: #73a7ff;
   --l-error: #ff6b7a;
   --l-ease: cubic-bezier(.16, 1, .3, 1);
-  /* Der Hintergrund liegt mit cover links an: Bildbreite = max(Fensterbreite, 16/9 der Höhe).
-     Der leuchtende Planetenrand liegt in der Bildmitte bei 29–31 % der Bildbreite (gemessen an bg.jpg).
+  /* Der Planet liegt wie in launcher-scene.js: Einheit = max(Fensterbreite, 16/9 der Höhe), Rand bei 31 % davon.
      Die linke Spalte endet bei 25 %, so bleibt sie mit Abstand zum Glühen ganz im Planeten. */
   --l-intro: max(260px, calc(0.25 * max(100vw, 177.78vh) - 36px));
-  --px: 0;
-  --py: 0;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -34,35 +31,38 @@ body.launcher-open { overflow: hidden; }
 /* Rückmeldungen wie „gestartet“ müssen über der Startrampe erscheinen. */
 body.launcher-open .toast-region { z-index: 70; }
 
-/* ───── Himmel, Lichtfluss, Parallaxe ───── */
-.launcher-sky, .launcher-flow {
-  position: fixed;
-  pointer-events: none;
-  transform: translate3d(calc(var(--px) * -16px), calc(var(--py) * -10px), 0);
-  transition: transform 1.2s var(--l-ease);
-}
-/* 16 px Überstand, damit die Parallaxe keine Kante zeigt; das Bild bleibt dabei links an der Fensterkante. */
-.launcher-sky {
-  inset: -16px;
+/* ───── Himmel ───── */
+/* launcher-scene.js rechnet den Himmel live in WebGL. Ohne WebGL2 (.no-gl) steht hier ein gemalter Planet
+   an derselben Stelle; seine Lage setzt launcher.js in --planet-x, --planet-y und --planet-r. */
+.launcher-scene, .launcher-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.launcher-scene { display: block; }
+.launcher-sky { display: none; }
+.launcher.no-gl .launcher-scene { display: none; }
+.launcher.no-gl .launcher-sky {
+  display: block;
   background:
-    linear-gradient(90deg, rgba(5, 6, 15, .5) 0%, rgba(5, 6, 15, .1) 30%, rgba(5, 6, 15, .38) 50%, rgba(5, 6, 15, .52) 100%),
-    url("/launcher/bg.jpg") 16px center / cover no-repeat,
+    radial-gradient(circle at var(--planet-x, 0) var(--planet-y, 50%),
+      #06051a 0, #0c0824 calc(var(--planet-r, 30vw) - 40px), #3b2378 calc(var(--planet-r, 30vw) - 6px), #f6d3ee var(--planet-r, 30vw),
+      rgba(160, 100, 255, .4) calc(var(--planet-r, 30vw) + 3px), rgba(120, 70, 220, .12) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
+    radial-gradient(70% 90% at 72% 38%, rgba(70, 40, 150, .32), transparent 70%),
+    radial-gradient(50% 60% at 88% 82%, rgba(40, 60, 160, .2), transparent 70%),
     var(--l-night);
 }
-.launcher-flow { inset: 0; width: 100vw; height: 100vh; mix-blend-mode: screen; }
-.launcher.menu-active .launcher-sky { filter: brightness(.8); transition: transform 1.2s var(--l-ease), filter .4s ease; }
 
-.launcher.arriving .launcher-sky { animation: l-sky-in 1.8s var(--l-ease) both; }
-.launcher.arriving .launcher-flow { animation: l-fade-in 2.4s ease .6s both; }
+/* Öffnen: die Werkbank blendet über, der Himmel kommt aus der Nähe zur Ruhe (Licht und Fäden blendet die Szene selbst ein). */
+.launcher.arriving { animation: l-fade-in .4s ease both; }
+.launcher.arriving .launcher-scene { animation: l-scene-in 2.6s var(--l-ease) both; }
 .launcher.arriving .launcher-top { animation: l-fade-in .9s ease .3s both; }
 .launcher.arriving .launcher-intro > * { animation: l-rise 1s var(--l-ease) both; }
 .launcher.arriving .launcher-intro > :nth-child(1) { animation-delay: .25s; }
 .launcher.arriving .launcher-intro > :nth-child(2) { animation-delay: .38s; }
 .launcher.arriving .launcher-intro > :nth-child(3) { animation-delay: .5s; }
 .launcher.arriving .launcher-status { animation: l-fade-in 1s ease 1s both; }
-@keyframes l-sky-in { from { opacity: 0; transform: scale(1.12); filter: brightness(.3) saturate(.6); } }
+.launcher.leaving { animation: l-leave .24s ease-in both; }
+@keyframes l-scene-in { from { transform: scale(1.09); } }
 @keyframes l-fade-in { from { opacity: 0; } }
 @keyframes l-rise { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
+@keyframes l-leave { to { opacity: 0; } }
 
 /* ───── Kopf ───── */
 .launcher-top {
@@ -111,10 +111,16 @@ body.launcher-open .toast-region { z-index: 70; }
   font-weight: 300;
   letter-spacing: -.035em;
   line-height: 1.05;
-  color: var(--l-text);
-  text-shadow: 0 2px 30px rgba(0, 0, 0, .7);
+  /* Leichter Verlauf ins Violette; der Schatten kommt als Filter, weil die Schrift selbst durchsichtig ist. */
+  color: transparent;
+  background: linear-gradient(175deg, #fff 35%, #cdbfff 110%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 2px 22px rgba(0, 0, 0, .65));
 }
+@property --l-orbit { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .launcher-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -128,10 +134,28 @@ body.launcher-open .toast-region { z-index: 70; }
   transition: border-color .2s, box-shadow .3s, background .2s;
 }
 .launcher-search:focus-within {
-  border-color: rgba(255, 255, 255, .75);
+  border-color: rgba(255, 255, 255, .3);
   background: rgba(10, 10, 30, .7);
-  box-shadow: 0 0 0 4px rgba(160, 130, 255, .2), 0 0 40px -6px rgba(160, 120, 255, .55);
+  box-shadow: 0 0 0 4px rgba(160, 130, 255, .14), 0 0 44px -8px rgba(160, 120, 255, .6);
 }
+/* Im Fokus kreist ein Lichtpunkt um den Rand des Suchfelds. */
+.launcher-search::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--l-orbit), rgba(255, 255, 255, .5) 0 52%, #b9a6ff 68%, #7fe0ff 80%, #fff 86%, rgba(255, 255, 255, .5) 96%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .35s;
+  animation: l-orbit 7s linear infinite paused;
+}
+.launcher-search:focus-within::before { opacity: 1; animation-play-state: running; }
+@keyframes l-orbit { to { --l-orbit: 360deg; } }
 .launcher-search > i { font-size: 16px; opacity: .85; }
 .launcher-search input {
   flex: 1;
@@ -195,6 +219,19 @@ body.launcher-open .toast-region { z-index: 70; }
 .launcher-atlas.placed .launcher-group:hover > *, .launcher-atlas.placed .launcher-group:focus-within > *, .launcher-atlas.placed .launcher-group:has(.menu-open) > * { animation-play-state: paused; }
 @keyframes l-float { from { transform: translateY(calc(var(--float-y, 4px) * -1)); } to { transform: translateY(var(--float-y, 4px)); } }
 
+/* Dunkler, weicher Grund hinter jeder Gruppe: die Lichtfäden laufen dahinter durch, die Schrift bleibt lesbar. */
+.launcher-group { position: relative; isolation: isolate; }
+.launcher-group::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 6px 0 0;
+  border-radius: 28px;
+  background: rgba(5, 6, 15, .4);
+  box-shadow: 0 0 40px 26px rgba(5, 6, 15, .4);
+  pointer-events: none;
+}
+
 .launcher-group.tone-violet { --tone: #8a5cff; }
 .launcher-group.tone-teal { --tone: #12b394; }
 .launcher-group.tone-blue { --tone: #3a78ff; }
@@ -216,7 +253,7 @@ body.launcher-open .toast-region { z-index: 70; }
   font-size: 12.5px;
   font-weight: 620;
   letter-spacing: 0;
-  transition: box-shadow .3s, transform .3s var(--l-ease);
+  transition: box-shadow .3s, transform .3s var(--l-ease), opacity .35s;
 }
 .launcher-label small { padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, .22); font-size: 11px; font-weight: 600; }
 .launcher-group:has(.launcher-item:hover, .launcher-item:focus-visible, .launcher-item.menu-open) .launcher-label {
@@ -248,19 +285,34 @@ body.launcher-open .toast-region { z-index: 70; }
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background .25s, box-shadow .25s;
+  transition: opacity .35s;
 }
+/* Unter dem Zeiger wird das Projekt zur Glasfläche in der Farbe der Gruppe; ein Glanzlicht folgt dem Zeiger
+   (--mx, --my setzt launcher.js). Mit der Tastatur sitzt es neben dem Symbol. */
 .launcher-item::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tone, #fff) 30%, transparent), transparent 85%);
+  background:
+    radial-gradient(calc(150px * var(--ls, 1)) circle at var(--mx, 14%) var(--my, 50%), color-mix(in srgb, var(--tone, #fff) 48%, transparent), transparent 72%),
+    linear-gradient(90deg, color-mix(in srgb, var(--tone, #fff) 26%, rgba(12, 12, 30, .5)), color-mix(in srgb, var(--tone, #fff) 7%, rgba(12, 12, 30, .4)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, #fff) 34%, rgba(255, 255, 255, .1)), inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 26px -14px rgba(0, 0, 0, .8);
   opacity: 0;
-  transition: opacity .25s;
+  transition: opacity .25s, box-shadow .25s;
 }
-.launcher-item:hover::before, .launcher-item:focus-visible::before, .launcher-item.first::before, .launcher-item.menu-open::before { opacity: 1; }
-.launcher-item:focus-visible, .launcher-item.first, .launcher-item.menu-open { outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, #fff) 65%, transparent); }
+.launcher-item:hover::before, .launcher-item:focus-visible::before, .launcher-item.first::before, .launcher-item.menu-open::before {
+  opacity: 1;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.launcher-item:focus-visible { outline: none; }
+.launcher-item:focus-visible::before, .launcher-item.first::before, .launcher-item.menu-open::before {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, #fff) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 26px -14px rgba(0, 0, 0, .8), 0 0 22px -6px color-mix(in srgb, var(--tone, #fff) 70%, transparent);
+}
+/* Ist ein Menü offen, treten die anderen Projekte zurück. */
+.launcher.menu-active .launcher-item:not(.menu-open, :hover, :focus-visible) { opacity: .45; }
+.launcher.menu-active .launcher-group:not(:has(.menu-open)) .launcher-label { opacity: .5; }
 .launcher-item > * { position: relative; }
 .launcher-ghost { position: absolute !important; pointer-events: none; margin: 0; }
 
@@ -280,6 +332,10 @@ body.launcher-open .toast-region { z-index: 70; }
   transform: translateY(-2px) scale(1.08);
   box-shadow: 0 10px 26px rgba(0, 0, 0, .5), 0 0 0 2px color-mix(in srgb, var(--tone, #fff) 70%, transparent), 0 0 26px color-mix(in srgb, var(--tone, #fff) 60%, transparent);
 }
+.launcher-item:active .launcher-icon { transform: scale(.95); transition-duration: .1s; }
+/* Feine Lichtkante oben, wie bei einem App-Symbol. */
+.launcher-icon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
+.launcher-burst { position: absolute; inset: -2px; border-radius: inherit; border: 2px solid color-mix(in srgb, var(--tone, #b9a6ff) 70%, #fff); box-shadow: 0 0 20px color-mix(in srgb, var(--tone, #b9a6ff) 80%, transparent); pointer-events: none; }
 .launcher-icon img { width: 26px; height: 26px; object-fit: contain; user-select: none; }
 .launcher-icon.raster img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .launcher-icon.initials {
@@ -403,6 +459,20 @@ body.launcher-open .toast-region { z-index: 70; }
     radial-gradient(110% 90% at 0% 0%, color-mix(in srgb, var(--tone) 60%, transparent), transparent 62%),
     radial-gradient(70% 80% at 100% 0%, color-mix(in srgb, var(--tone) 24%, transparent), transparent 70%);
 }
+
+/* Die Kante des Menüs leuchtet dort auf, wo der Zeiger ist (--mx, --my setzt launcher.js). */
+.lm-shine {
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(240px circle at var(--mx, 30%) var(--my, 0%), color-mix(in srgb, var(--tone) 55%, #fff), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.launcher-menu.sheet .lm-shine { display: none; }
 
 .lm-hero {
   position: relative;
@@ -672,10 +742,8 @@ body.launcher-open .toast-region { z-index: 70; }
   .launcher-hint { display: none; }
   .launcher-status { position: static; padding: 0 16px 28px; flex-wrap: wrap; }
   .launcher-classic span { display: none; }
-  .launcher-sky, .launcher-flow { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .launcher *, .launcher *::before, .launcher *::after { animation: none !important; transition: none !important; }
-  .launcher-sky, .launcher-flow { transform: none; }
+  .launcher, .launcher *, .launcher *::before, .launcher *::after { animation: none !important; transition: none !important; }
 }

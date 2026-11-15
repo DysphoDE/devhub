@@ -1,6 +1,9 @@
 // Startrampe: alle Projekte als Sternbild um den Planeten im Hintergrund.
 // Ein Klick öffnet das Aktionsmenü, Tippen filtert, Enter öffnet das Menü des ersten Treffers.
 // Daten und Aktionen liefert app.js (model, action); hier liegen Layout, Bewegung, Menü und Tastatur.
+// Den Himmel selbst rechnet launcher-scene.js.
+import { createScene, planetGeometry, limbX as planetLimbX } from "./launcher-scene.js";
+
 export function createLauncher({ projects, categoryGroups, action, model, onMenuOpen, details, escapeHtml: esc, onClose, modKeyLabel }) {
   const root = document.querySelector("#launcher");
   const atlas = document.querySelector("#launcher-atlas");
@@ -17,32 +20,25 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
   let lastHtml = "";
   let firstId = null;
   let entrance = false;
+  let active = false;
+  let leaving = 0;
 
-  // ───── Geometrie des Hintergrunds ─────
-  // bg.jpg liegt mit cover links an. Der leuchtende Planetenrand, gemessen als Anteil der Bildbreite
-  // je Anteil der Bildhöhe (unterhalb von 76 % fortgesetzt, dort verdecken Lichtfäden die Kante).
-  const IMAGE = { width: 2048, height: 1152 };
-  const LIMB = [[0, .15], [.04, .184], [.08, .211], [.12, .233], [.16, .25], [.2, .265], [.24, .277], [.28, .288], [.32, .295], [.36, .302],
-    [.4, .305], [.44, .309], [.48, .31], [.52, .31], [.56, .308], [.6, .303], [.64, .297], [.68, .289], [.72, .279], [.76, .266],
-    [.8, .25], [.84, .233], [.88, .205], [.92, .175], [.96, .14], [1, .1]];
+  // ───── Himmel ─────
+  // Ohne WebGL2 bleibt ein gemalter Himmel aus CSS-Verläufen (.no-gl), an derselben Stelle.
+  const canvas = root.querySelector(".launcher-scene");
+  const scene = createScene(canvas, { calm: calm.matches });
+  if (!scene) root.classList.add("no-gl");
+  let planet = planetGeometry();
 
-  // Die Himmelsfläche ragt 16 px über jeden Rand (Parallaxe); das Bild liegt links an der Fensterkante.
-  function imageBox() {
-    const bleed = 16;
-    const scale = Math.max((innerWidth + bleed * 2) / IMAGE.width, (innerHeight + bleed * 2) / IMAGE.height);
-    const height = IMAGE.height * scale;
-    return { width: IMAGE.width * scale, height, top: -bleed + (innerHeight + bleed * 2 - height) / 2 };
+  function measure() {
+    planet = planetGeometry();
+    root.style.setProperty("--planet-x", `${planet.cx.toFixed(1)}px`);
+    root.style.setProperty("--planet-y", `${planet.cy.toFixed(1)}px`);
+    root.style.setProperty("--planet-r", `${planet.r.toFixed(1)}px`);
   }
 
   // x-Position des Planetenrands auf Höhe y (Viewport-Pixel).
-  function limbX(y) {
-    const box = imageBox();
-    const f = Math.min(1, Math.max(0, (y - box.top) / box.height));
-    const index = Math.min(LIMB.length - 2, Math.floor(f / .04));
-    const [f0, x0] = LIMB[index];
-    const [f1, x1] = LIMB[index + 1];
-    return (x0 + (x1 - x0) * ((f - f0) / (f1 - f0))) * box.width;
-  }
+  const limbX = (y) => planetLimbX(y, planet);
 
   // ───── Hilfen ─────
   const stackGroups = [
@@ -323,117 +319,52 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
         { opacity: 1, transform: "none", filter: "blur(0)" }
       ], { duration: 900, delay, easing: EASE, fill: "backwards" });
     }
+  }
+
+  // Kopf, linke Spalte und Himmel blenden über CSS ein (.arriving), unabhängig davon, ob schon Projekte da sind.
+  let arriving = 0;
+  function arrive() {
+    if (calm.matches) return;
     root.classList.remove("arriving");
     void root.offsetWidth;
     root.classList.add("arriving");
-    clearTimeout(animateEntrance.timer);
-    animateEntrance.timer = setTimeout(() => root.classList.remove("arriving"), 2200);
+    clearTimeout(arriving);
+    arriving = setTimeout(() => root.classList.remove("arriving"), 2800);
   }
 
-  // ───── Lichtpartikel entlang der Bänder ─────
-  const flow = (() => {
-    const canvas = document.createElement("canvas");
-    canvas.className = "launcher-flow";
-    canvas.setAttribute("aria-hidden", "true");
-    root.querySelector(".launcher-sky").after(canvas);
-    const context = canvas.getContext("2d");
-    // Farben der Bänder von oben nach unten, wie im Bild.
-    const palette = [[196, 120, 255], [150, 110, 255], [96, 150, 255], [70, 205, 255], [70, 235, 190], [170, 240, 100], [255, 205, 90], [255, 150, 80], [255, 110, 120]];
-    let particles = [];
-    let frame = 0;
-    let last = 0;
-    let ratio = 1;
-
-    function resize() {
-      ratio = Math.min(2, devicePixelRatio || 1);
-      canvas.width = Math.round(innerWidth * ratio);
-      canvas.height = Math.round(innerHeight * ratio);
-    }
-
-    function spawn(age = 0) {
-      const box = imageBox();
-      const f = .16 + Math.random() * .68;
-      const y = box.top + box.height * f;
-      const x = limbX(y) - 6;
-      const color = palette[Math.min(palette.length - 1, Math.floor(((f - .16) / .68) * palette.length))];
-      const speed = 38 + Math.random() * 90;
-      return {
-        x, y, x0: x, y0: y, color, speed,
-        slope: (f - .5) * .42 + (Math.random() - .5) * .12,
-        amp: 4 + Math.random() * 16, freq: .003 + Math.random() * .005, phase: Math.random() * 6.28,
-        size: .7 + Math.random() * 1.5, tail: 26 + Math.random() * 70,
-        life: age, span: (innerWidth - x) / speed * (.45 + Math.random() * .55)
-      };
-    }
-
-    function pathY(p, x) {
-      return p.y0 + (x - p.x0) * p.slope + Math.sin(x * p.freq + p.phase) * p.amp;
-    }
-
-    function tick(now) {
-      frame = requestAnimationFrame(tick);
-      const dt = Math.min(.05, (now - last) / 1000 || 0);
-      last = now;
-      const target = Math.round(Math.min(90, innerWidth / 22));
-      while (particles.length < target) particles.push(spawn(Math.random() * 4));
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, innerWidth, innerHeight);
-      context.globalCompositeOperation = "lighter";
-      particles = particles.filter((p) => {
-        p.life += dt;
-        p.x += p.speed * dt;
-        if (p.life > p.span || p.x > innerWidth + 40) return false;
-        const fade = Math.min(1, p.life / .8, (p.span - p.life) / 1.2);
-        const y = pathY(p, p.x);
-        const tx = p.x - p.tail;
-        const gradient = context.createLinearGradient(tx, pathY(p, tx), p.x, y);
-        const [r, g, b] = p.color;
-        gradient.addColorStop(0, `rgba(${r},${g},${b},0)`);
-        gradient.addColorStop(1, `rgba(${r},${g},${b},${.55 * fade})`);
-        context.strokeStyle = gradient;
-        context.lineWidth = p.size;
-        context.beginPath();
-        context.moveTo(tx, pathY(p, tx));
-        context.quadraticCurveTo(p.x - p.tail / 2, pathY(p, p.x - p.tail / 2), p.x, y);
-        context.stroke();
-        context.fillStyle = `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},${.9 * fade})`;
-        context.beginPath();
-        context.arc(p.x, y, p.size * 1.1, 0, 6.283);
-        context.fill();
-        return true;
-      });
-    }
-
-    return {
-      start() {
-        if (frame || calm.matches || document.hidden || root.hidden) return;
-        resize();
-        last = performance.now();
-        frame = requestAnimationFrame(tick);
-      },
-      stop() {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        context.clearRect(0, 0, canvas.width, canvas.height);
-      },
-      resize() { if (frame) resize(); }
-    };
-  })();
-
-  // Der Hintergrund folgt sanft dem Zeiger.
-  let parallaxFrame = 0;
+  // Zeiger: der Himmel verschiebt sich leicht, die Fäden weichen aus, das Projekt darunter bekommt ein Glanzlicht.
+  let pointerFrame = 0;
+  let pointerEvent = null;
   root.addEventListener("pointermove", (event) => {
-    if (calm.matches || parallaxFrame) return;
-    parallaxFrame = requestAnimationFrame(() => {
-      parallaxFrame = 0;
-      root.style.setProperty("--px", (event.clientX / innerWidth - .5).toFixed(3));
-      root.style.setProperty("--py", (event.clientY / innerHeight - .5).toFixed(3));
+    pointerEvent = event;
+    if (pointerFrame || event.pointerType === "touch") return;
+    pointerFrame = requestAnimationFrame(() => {
+      pointerFrame = 0;
+      scene?.pointer(pointerEvent.clientX, pointerEvent.clientY);
+      const target = pointerEvent.target.closest?.(".launcher-item, .launcher-menu");
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty("--mx", `${(pointerEvent.clientX - rect.left).toFixed(1)}px`);
+      target.style.setProperty("--my", `${(pointerEvent.clientY - rect.top).toFixed(1)}px`);
     });
   });
+  root.addEventListener("pointerleave", () => scene?.pointerLeft());
+
+  // Start aus der Startrampe: eine Lichtwelle läuft durch die Fäden, das Symbol sendet einen Ring aus.
+  function launchEffect(node) {
+    scene?.pulse(1);
+    const iconNode = node?.querySelector(".launcher-icon");
+    if (!iconNode || calm.matches) return;
+    const ring = document.createElement("span");
+    ring.className = "launcher-burst";
+    iconNode.append(ring);
+    ring.animate([{ opacity: .9, transform: "scale(1)" }, { opacity: 0, transform: "scale(2.6)" }], { duration: 700, easing: EASE })
+      .finished.then(() => ring.remove(), () => ring.remove());
+  }
 
   // ───── Zeichnen ─────
   function render() {
-    if (root.hidden) return;
+    if (!active) return;
     const words = fold(input.value.trim()).split(/\s+/).filter(Boolean);
     const all = projects();
     const visible = all.filter((project) => matches(project, words));
@@ -451,13 +382,14 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
       </section>`).join("");
     }
     if (html !== lastHtml) {
-      const before = entrance ? new Map() : snapshot();
+      // Die Welle wartet, bis Projekte da sind (beim Laden der Seite kommen sie erst nach dem Öffnen).
+      const wave = entrance && visible.length > 0;
+      const before = wave ? new Map() : snapshot();
       atlas.innerHTML = html;
       lastHtml = html;
       layout();
-      if (entrance) animateEntrance();
+      if (wave) { animateEntrance(); entrance = false; }
       else animateChange(before);
-      entrance = false;
     }
     atlas.querySelectorAll(".launcher-item.first").forEach((node) => node.classList.remove("first"));
     if (firstId) atlas.querySelector(`[data-launch="${CSS.escape(firstId)}"]`)?.classList.add("first");
@@ -473,6 +405,8 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const part = (kind, value, label) => value ? `<span class="${kind}"><i></i><b>${value}</b> ${label}</span>` : "";
     const html = `<span>${all.length} Projekte</span>${part("run", running, running === 1 ? "läuft" : "laufen")}${part("dirty", dirty, "mit Änderungen")}${part("ahead", ahead, "ungepusht")}`;
     if (status.innerHTML !== html) status.innerHTML = html;
+    // Laufende Projekte bringen mehr Licht in die Fäden.
+    scene?.energy(running / 3);
   }
 
   // ───── Aktionsmenü ─────
@@ -589,6 +523,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
 
     return `<span class="lm-caret" aria-hidden="true"></span>
       <div class="lm-glow" aria-hidden="true"></div>
+      <div class="lm-shine" aria-hidden="true"></div>
       <header class="lm-hero">
         ${icon(project, title, dot, " big")}
         <div class="lm-title"><strong>${esc(title)}</strong><span>${esc(sub)}</span><div class="lm-chips">${chips}</div></div>
@@ -627,6 +562,9 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
       if (side === "below") { caret.style.left = `${Math.round(Math.min(width - 28, Math.max(18, rect.left + rect.width / 2 - left - 7)))}px`; caret.style.top = ""; }
       else { caret.style.top = `${Math.round(Math.min(height - 28, Math.max(18, rect.top + rect.height / 2 - top - 7)))}px`; caret.style.left = ""; }
     }
+    // Das Menü wächst aus dem Symbol heraus.
+    const originY = Math.min(height, Math.max(0, rect.top + rect.height / 2 - top));
+    pop.style.transformOrigin = side === "below" ? `${Math.round(rect.left + rect.width / 2 - left)}px 0` : `${side === "right" ? 0 : width}px ${Math.round(originY)}px`;
   }
 
   function openMenu(projectId, anchor, { focus = true } = {}) {
@@ -641,14 +579,16 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const tone = anchor ? getComputedStyle(anchor).getPropertyValue("--tone").trim() : "";
     if (tone) pop.style.setProperty("--tone", tone);
     else pop.style.removeProperty("--tone");
+    scene?.focus(tone || "");
+    scene?.pulse(.45);
     menuHtml = menuMarkup(project);
     pop.innerHTML = menuHtml;
     pop.setAttribute("aria-label", `Aktionen für ${project.name}`);
     pop.hidden = false;
     placeMenu();
     if (!calm.matches) {
-      const from = { right: "translateX(-14px)", left: "translateX(14px)", below: "translateY(-10px)" }[pop.dataset.side] || "translateY(24px)";
-      pop.animate([{ opacity: 0, transform: `${from} scale(.96)`, filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 340, easing: EASE });
+      const from = { right: "translateX(-18px)", left: "translateX(18px)", below: "translateY(-12px)" }[pop.dataset.side] || "translateY(28px)";
+      pop.animate([{ opacity: 0, transform: `${from} scale(.92)`, filter: "blur(8px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: 420, easing: EASE });
       pop.querySelectorAll(".lm-cta, .lm-tile, .lm-block").forEach((node, index) => {
         node.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 60 + index * 28, easing: EASE, fill: "backwards" });
       });
@@ -665,13 +605,14 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
       pop.innerHTML = "";
     };
     root.classList.remove("menu-active");
+    scene?.focus(null);
     menuAnchor?.classList.remove("menu-open");
     menuProjectId = null;
     menuHtml = "";
     acts = new Map();
     if (calm.matches) finish();
     else pop.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.97)", filter: "blur(4px)" }], { duration: 160, easing: "ease-in" }).finished.then(() => { if (!menuProjectId) finish(); }, finish);
-    if (restoreFocus && !root.hidden) {
+    if (restoreFocus && active) {
       const anchor = atlas.querySelector(`[data-launch="${CSS.escape(anchorId || "")}"]`);
       (anchor || input).focus({ preventScroll: true });
     }
@@ -700,6 +641,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
   function activate(act) {
     const entry = acts.get(act);
     if (!entry) return;
+    if (act === "primary" || /^(s:start|s:restart|i|t:run):/.test(act)) launchEffect(menuAnchor);
     if (!entry.keep) closeMenu({ restoreFocus: false });
     entry.run();
   }
@@ -749,16 +691,23 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
 
   let resizeFrame = 0;
   addEventListener("resize", () => {
-    if (root.hidden || resizeFrame) return;
+    if (!active || resizeFrame) return;
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
       closeMenu({ restoreFocus: false });
+      measure();
+      scene?.resize();
       layout();
-      flow.resize();
     });
   });
-  document.addEventListener("visibilitychange", () => (document.hidden ? flow.stop() : flow.start()));
-  calm.addEventListener?.("change", () => (calm.matches ? flow.stop() : flow.start()));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) scene?.stop();
+    else if (active) scene?.start();
+  });
+  calm.addEventListener?.("change", () => {
+    scene?.setCalm(calm.matches);
+    if (active) scene?.start();
+  });
 
   // ───── Tastatur in der Übersicht ─────
   // Pfeiltasten wandern zum nächsten Projekt in dieser Richtung, egal in welcher Gruppe es liegt.
@@ -782,7 +731,9 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
 
   function runPrimary(projectId) {
     const project = findProject(projectId);
-    if (project) action(project).run();
+    if (!project) return;
+    launchEffect(atlas.querySelector(`[data-launch="${CSS.escape(projectId)}"]`));
+    action(project).run();
   }
 
   atlas.addEventListener("click", (event) => {
@@ -834,23 +785,42 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
 
   return {
     open() {
+      clearTimeout(leaving);
+      active = true;
+      root.classList.remove("leaving");
+      root.inert = false;
       root.hidden = false;
       document.body.classList.add("launcher-open");
       lastHtml = "";
       entrance = true;
+      measure();
+      scene?.start({ intro: true });
+      arrive();
       render();
-      flow.start();
       input.focus({ preventScroll: true });
     },
+    // Die Startrampe blendet aus und gibt die Werkbank darunter frei.
     close() {
+      if (!active) return;
+      active = false;
       closeMenu({ restoreFocus: false });
-      flow.stop();
-      root.hidden = true;
-      document.body.classList.remove("launcher-open");
+      const finish = () => {
+        scene?.stop();
+        root.hidden = true;
+        root.inert = false;
+        root.classList.remove("leaving", "arriving");
+        document.body.classList.remove("launcher-open");
+      };
+      clearTimeout(leaving);
+      clearTimeout(arriving);
+      if (calm.matches) { finish(); return; }
+      root.inert = true;
+      root.classList.add("leaving");
+      leaving = setTimeout(finish, 240);
     },
     render,
     refreshMenu,
-    get isOpen() { return !root.hidden; },
+    get isOpen() { return active; },
     get menuProjectId() { return menuProjectId; }
   };
 }
