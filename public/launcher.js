@@ -131,7 +131,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const groups = stackGroups.map((group) => ({ ...group, items: [] }));
     const rest = { key: "rest", label: "Sonstiges", tone: "rose", items: [] };
     for (const project of list) (groups.find((group) => group.kinds.includes(project.kind)) || rest).items.push(project);
-    // Große Gruppen zuerst: das Layout packt sie in die erste Reihe, nah am Planeten.
+    // Große Gruppen zuerst: das Layout setzt sie auf die erste Bahn, nah am Planeten.
     return [...groups, rest].filter((group) => group.items.length).sort((a, b) => b.items.length - a.items.length);
   }
 
@@ -141,118 +141,176 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     return words.every((word) => haystack.includes(word));
   }
 
-  // ───── Layout: Gruppen in Reihen um den Planeten ─────
-  // Grundmaße bei Skalierung 1. Das Layout probiert größere Skalierungen und nimmt die größte, die passt.
-  const BASE = { col: 212, colGap: 10, groupGap: 52, maxGroupGap: 130, rowGap: 46, label: 38, item: 58, margin: 60 };
+  // ───── Layout: Gruppen auf Bahnen um den Planeten ─────
+  // Die Gruppen stehen nicht im Raster, sondern übereinander auf Bahnen, die den Planetenrand nachzeichnen:
+  // die erste dicht am Rand, jede weitere außen davor. Jede Zeile rückt so weit ein, wie ihre Bahn es vorgibt.
+  // Grundmaße bei Skalierung 1; das Layout wählt die größte Skalierung, bei der alles ohne Scrollen passt,
+  // und geht dafür auch etwas unter 1. Reicht selbst das nicht, scrollt die Seite in Grundgröße.
+  const BASE = { col: 212, colGap: 10, ringGap: 40, maxRingGap: 120, groupGap: 26, maxGroupGap: 74, label: 38, item: 58, margin: 60 };
   const L = { top: 92, bottom: 64, right: 44 };
-  const SCALES = [1.6, 1.5, 1.42, 1.35, 1.28, 1.22, 1.16, 1.1, 1.05, 1];
+  const MAX_SCALE = 1.6;
+  const MIN_SCALE = .86;
+  const RING_COLS = 4;
+  const MAX_COLS = 16;
 
   const scaled = (factor) => Object.fromEntries(Object.entries(BASE).map(([key, value]) => [key, value * factor]));
+  const planWidth = (cols, rings) => cols * BASE.col + (cols - rings) * BASE.colGap + (rings - 1) * BASE.ringGap;
 
-  const groupLines = (count, cols) => Math.ceil(count / cols);
-
-  // Packt Gruppen in Reihen mit höchstens k Gruppen. Spalten bekommt immer die höchste Gruppe der Reihe,
-  // solange das die Reihe flacher macht und in die Breite passt. Wertet leere Felder und Überhöhe.
-  function pack(groups, k, width, height, D) {
-    const rows = [];
-    let index = 0;
-    while (index < groups.length) {
-      const row = { groups: [], width: 0 };
-      while (index < groups.length && row.groups.length < k) {
-        const need = (row.groups.length ? D.groupGap : 0) + D.col;
-        if (row.groups.length && row.width + need > width) break;
-        row.groups.push({ group: groups[index], cols: 1 });
-        row.width += need;
-        index += 1;
-      }
-      for (;;) {
-        const tall = Math.max(...row.groups.map((entry) => Math.ceil(entry.group.items.length / entry.cols)));
-        const top = row.groups.filter((entry) => Math.ceil(entry.group.items.length / entry.cols) === tall);
-        if (top.some((entry) => entry.cols >= entry.group.items.length)) break;
-        const extra = top.length * (D.col + D.colGap);
-        if (row.width + extra > width) break;
-        top.forEach((entry) => { entry.cols += 1; });
-        row.width += extra;
-      }
-      row.lines = Math.max(...row.groups.map((entry) => groupLines(entry.group.items.length, entry.cols)));
-      row.height = D.label + row.lines * D.item;
-      rows.push(row);
+  // Eine Bahn: die Gruppen from..to übereinander, jede mit bis zu cols Spalten. Höhe in Grundmaßen.
+  function ringOf(groups, from, to, cols) {
+    const entries = [];
+    let height = 0;
+    let waste = 0;
+    for (let index = from; index < to; index += 1) {
+      const lines = Math.ceil(groups[index].count / cols);
+      height += (entries.length ? BASE.groupGap : 0) + BASE.label + lines * BASE.item;
+      waste += cols * lines - groups[index].count;
+      entries.push({ group: groups[index], lines, cols: Math.min(cols, groups[index].count) });
     }
-    const total = rows.reduce((sum, row) => sum + row.height, 0) + (rows.length - 1) * D.rowGap;
-    const waste = rows.reduce((sum, row) => sum + row.groups.reduce((part, entry) => part + entry.cols * Math.ceil(row.lines) - entry.group.items.length, 0), 0);
-    const overflow = Math.max(0, total - height) / D.item;
-    const tooWide = rows.some((row) => row.width > width);
-    return { rows, total, fits: total <= height && !tooWide, score: waste + overflow * 4 + rows.length * .6 + (tooWide ? 100 : 0) };
+    return { entries, cols, height, waste };
   }
 
-  function bestPack(groups, width, height, D) {
+  // Verteilt die Gruppen in ihrer Reihenfolge auf Bahnen. Für jede Zahl von Spalten und Bahnen bleibt die
+  // Aufteilung mit der niedrigsten höchsten Bahn; am Ende gewinnt die, die sich am größten zeigen lässt.
+  function arrange(groups, width, height) {
+    const total = groups.length;
+    const table = Array.from({ length: total + 1 }, () => new Map());
+    table[0].set(0, { tall: 0, waste: 0, rings: [] });
+    for (let end = 1; end <= total; end += 1) {
+      for (let start = end - 1; start >= 0; start -= 1) {
+        const most = Math.max(...groups.slice(start, end).map((group) => group.count));
+        for (let cols = 1; cols <= Math.min(RING_COLS, most); cols += 1) {
+          const ring = ringOf(groups, start, end, cols);
+          for (const [key, before] of table[start]) {
+            const sum = (key >> 5) + cols;
+            if (sum > MAX_COLS) continue;
+            const next = sum << 5 | (key & 31) + 1;
+            const tall = Math.max(before.tall, ring.height);
+            const waste = before.waste + ring.waste;
+            const slot = table[end].get(next);
+            if (!slot || tall < slot.tall - .5 || (tall < slot.tall + .5 && waste < slot.waste)) table[end].set(next, { tall, waste, rings: [...before.rings, ring] });
+          }
+        }
+      }
+    }
     let best = null;
-    for (let k = 1; k <= groups.length; k += 1) {
-      const candidate = pack(groups, k, width, height, D);
-      if (!best || candidate.score < best.score - .01) best = candidate;
+    for (const [key, plan] of table[total]) {
+      const span = planWidth(key >> 5, key & 31);
+      const scale = Math.min(MAX_SCALE, height / plan.tall, width / (span + BASE.margin));
+      // Passt es nicht in die Höhe, scrollt die Seite; zu breit darf es nie werden.
+      const fits = scale >= MIN_SCALE;
+      if (!fits && span + BASE.margin > width) continue;
+      // Mehrspaltige Bahnen wirken wie ein Raster: sie müssen sich durch spürbar mehr Größe lohnen.
+      const grid = plan.rings.reduce((sum, ring) => sum + ring.cols - 1, 0);
+      const candidate = { ...plan, span, cols: key >> 5, fits, scale: fits ? scale : 1, rank: scale * (1 - .035 * grid) };
+      if (!best || betterPlan(candidate, best)) best = candidate;
     }
-    return best;
+    return best || { ...table[total].get(1 << 5 | 1), span: BASE.col, cols: 1, fits: false, scale: 1 };
   }
 
-  // Engster Planetenrand im Höhenbereich einer Reihe, dazu Abstand zur linken Spalte, wo sie danebenliegt.
-  function leftEdge(top, bottom, scroll, margin = BASE.margin) {
-    let edge = 0;
-    for (let y = top; y <= bottom; y += 12) edge = Math.max(edge, limbX(y - scroll));
-    edge += margin;
-    const box = intro.getBoundingClientRect();
-    if (bottom - scroll > box.top - 24 && top - scroll < box.bottom + 24) edge = Math.max(edge, box.right + 56);
-    return edge;
+  function betterPlan(a, b) {
+    if (a.fits !== b.fits) return a.fits;
+    if (!a.fits) return a.tall < b.tall;
+    if (Math.abs(a.rank - b.rank) > .015) return a.rank > b.rank;
+    if (a.waste !== b.waste) return a.waste < b.waste;
+    return a.cols < b.cols;
   }
 
   function layout() {
     const sections = [...atlas.querySelectorAll(".launcher-group")];
     if (!wide.matches || !sections.length) {
       atlas.classList.remove("placed");
+      drawOrbits([]);
       atlas.style.height = "";
       atlas.style.removeProperty("--ls");
       for (const section of sections) {
         section.style.left = ""; section.style.top = ""; section.style.width = "";
         section.querySelector(".launcher-items").style.gridTemplateColumns = "";
+        for (const line of section.querySelectorAll("li")) line.style.left = "";
       }
       return;
     }
     atlas.classList.add("placed");
-    const groups = sections.map((section) => ({ section, items: section.querySelectorAll(".launcher-item") }));
+    const groups = sections.map((section) => ({ section, count: section.querySelectorAll(".launcher-item").length }));
     const right = innerWidth - L.right;
-    const middle = innerHeight / 2;
     const height = innerHeight - L.top - L.bottom;
-    // Größte Skalierung, bei der alles ohne Scrollen passt; sonst die kleinste.
-    let factor = 1;
-    let D = scaled(1);
-    let best = null;
-    for (const candidate of SCALES) {
-      const dims = scaled(candidate);
-      const width = right - leftEdge(middle - 120, middle + 120, 0, dims.margin);
-      const result = bestPack(groups, width, height, dims);
-      if (result.fits || candidate === 1) { factor = candidate; D = dims; best = result; break; }
-    }
+    const rim = planet.cx + planet.r;
+    const plan = arrange(groups, right - rim, height);
+    const factor = plan.scale;
+    const D = scaled(factor);
     atlas.style.setProperty("--ls", factor.toFixed(3));
     const atlasTop = atlas.getBoundingClientRect().top + root.scrollTop;
-    let y = Math.max(L.top, L.top + (height - best.total) / 2);
-    for (const row of best.rows) {
-      const left = Math.min(leftEdge(y, y + row.height, root.scrollTop, D.margin), right - row.width);
-      // Freie Breite weitet die Abstände zwischen den Gruppen, bis zu einer Obergrenze.
-      const spare = right - left - row.width;
-      const gap = row.groups.length > 1 ? Math.min(D.maxGroupGap, D.groupGap + spare / (row.groups.length - 1) * .5) : 0;
-      let x = left;
-      for (const entry of row.groups) {
-        const groupWidth = entry.cols * D.col + (entry.cols - 1) * D.colGap;
+
+    // x-Position einer Bahn mit Radius radius auf Höhe y. Unterhalb des Fensters (Scrollen) läuft sie gerade weiter.
+    const arcX = (radius, y) => {
+      const dy = Math.min(Math.max(y, L.top), innerHeight - L.bottom) - planet.cy;
+      return planet.cx + Math.sqrt(Math.max(0, radius * radius - dy * dy));
+    };
+
+    // Freie Breite weitet die Abstände zwischen den Bahnen, bis zu einer Obergrenze.
+    const spare = Math.max(0, right - rim - D.margin - plan.span * factor);
+    const ringGap = plan.rings.length > 1 ? Math.min(D.maxRingGap, D.ringGap + spare / (plan.rings.length - 1) * .6) : 0;
+    let radius = Math.min(planet.r + D.margin, right - planet.cx - plan.span * factor);
+    let bottom = 0;
+    const paths = [];
+    for (const ring of plan.rings) {
+      const path = { radius: radius - 15 * factor, nodes: [] };
+      paths.push(path);
+      // Freie Höhe: die Bahn sitzt mittig am Planeten, ihre Gruppen rücken etwas auseinander.
+      const free = Math.max(0, height - ring.height * factor);
+      const steps = ring.entries.length - 1;
+      const groupGap = D.groupGap + (steps ? Math.min(D.maxGroupGap - D.groupGap, free / steps * .5) : 0);
+      let y = L.top + (free - (groupGap - D.groupGap) * steps) / 2;
+      for (const entry of ring.entries) {
         const section = entry.group.section;
-        section.style.left = `${Math.round(x)}px`;
-        section.style.top = `${Math.round(y - atlasTop)}px`;
-        section.style.width = `${groupWidth}px`;
-        section.querySelector(".launcher-items").style.gridTemplateColumns = `repeat(${entry.cols}, ${Math.round(D.col)}px)`;
+        const left = arcX(radius, y + D.label * .36);
+        section.style.left = `${left.toFixed(1)}px`;
+        section.style.top = `${(y - atlasTop).toFixed(1)}px`;
+        section.style.width = `${entry.cols * D.col + (entry.cols - 1) * D.colGap}px`;
+        section.querySelector(".launcher-items").style.gridTemplateColumns = `repeat(${entry.cols}, ${D.col.toFixed(1)}px)`;
+        section.querySelectorAll("li").forEach((line, index) => {
+          const middle = y + D.label + Math.floor(index / entry.cols) * D.item + (D.item - D.colGap) / 2;
+          line.style.left = `${(arcX(radius, middle) - left).toFixed(1)}px`;
+        });
         float(section, factor);
-        x += groupWidth + gap;
+        path.nodes.push({ x: arcX(path.radius, y + D.label * .36), y: y + D.label * .36, tone: getComputedStyle(section).getPropertyValue("--tone").trim() });
+        y += D.label + entry.lines * D.item + groupGap;
       }
-      y += row.height + D.rowGap;
+      bottom = Math.max(bottom, y - groupGap);
+      radius += ring.cols * D.col + (ring.cols - 1) * D.colGap + ringGap;
     }
-    atlas.style.height = `${Math.max(0, Math.round(y - D.rowGap + L.bottom - atlasTop))}px`;
+    atlas.style.height = `${Math.max(0, Math.round(bottom + L.bottom - atlasTop))}px`;
+    // Muss die Seite scrollen, bleiben die Bahnen weg: sie stehen fest am Planeten, die Gruppen nicht.
+    drawOrbits(plan.fits ? paths : []);
+  }
+
+  // Feine Umlaufbahnen hinter den Gruppen: ein Kreis je Bahn um den Planeten, ein Punkt je Gruppe.
+  // Die Elemente bleiben bestehen, damit Radius und Lage beim Filtern weich wechseln (CSS).
+  const SVG = "http://www.w3.org/2000/svg";
+  const orbits = document.createElementNS(SVG, "svg");
+  orbits.setAttribute("class", "launcher-orbits");
+  orbits.setAttribute("aria-hidden", "true");
+  const orbitLines = orbits.appendChild(document.createElementNS(SVG, "g"));
+  const orbitNodes = orbits.appendChild(document.createElementNS(SVG, "g"));
+  atlas.before(orbits);
+
+  function drawOrbits(paths) {
+    const pool = (parent, name, total) => {
+      while (parent.childElementCount > total) parent.lastElementChild.remove();
+      while (parent.childElementCount < total) parent.appendChild(document.createElementNS(SVG, "circle")).setAttribute("class", name);
+      return [...parent.children];
+    };
+    pool(orbitLines, "launcher-orbit", paths.length).forEach((circle, index) => {
+      circle.setAttribute("cx", planet.cx.toFixed(1));
+      circle.setAttribute("cy", planet.cy.toFixed(1));
+      circle.setAttribute("r", paths[index].radius.toFixed(1));
+    });
+    const nodes = paths.flatMap((path) => path.nodes);
+    pool(orbitNodes, "launcher-node", nodes.length).forEach((circle, index) => {
+      circle.setAttribute("cx", nodes[index].x.toFixed(1));
+      circle.setAttribute("cy", nodes[index].y.toFixed(1));
+      circle.style.setProperty("--tone", nodes[index].tone || "#8a5cff");
+    });
   }
 
   // Jede Gruppe schwebt als Ganzes ruhig auf und ab, in eigenem Takt; innen bleibt alles in Reihe.

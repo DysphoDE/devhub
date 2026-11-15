@@ -197,7 +197,7 @@ body.launcher-open .toast-region { z-index: 70; }
 .launcher-atlas.placed { position: absolute; inset: 0 0 auto; display: block; }
 .launcher-atlas.placed .launcher-group { position: absolute; }
 
-/* Skalierung: launcher.js setzt --ls so groß, wie der freie Platz erlaubt (1 bis 1,6). */
+/* Skalierung: launcher.js setzt --ls so groß, wie der freie Platz erlaubt (0,86 bis 1,6). */
 .launcher-atlas.placed { --ls: 1; }
 .launcher-atlas.placed .launcher-label { margin-bottom: calc(10px * var(--ls)); padding: calc(4px * var(--ls)) calc(6px * var(--ls)) calc(4px * var(--ls)) calc(12px * var(--ls)); font-size: calc(12.5px * var(--ls)); }
 .launcher-atlas.placed .launcher-label small { font-size: calc(11px * var(--ls)); }
@@ -231,6 +231,52 @@ body.launcher-open .toast-region { z-index: 70; }
   box-shadow: 0 0 40px 26px rgba(5, 6, 15, .4);
   pointer-events: none;
 }
+
+/* Um den Planeten gesetzt folgt jede Zeile ihrer Bahn (left setzt launcher.js); der Grund liegt dann hinter
+   jedem Projekt einzeln, damit er die Krümmung mitgeht. */
+.launcher-atlas.placed .launcher-group::before { display: none; }
+.launcher-atlas.placed .launcher-items li { position: relative; }
+.launcher-atlas.placed .launcher-items li::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(8px * var(--ls)) calc(6px * var(--ls));
+  border-radius: 999px;
+  background: rgba(5, 6, 15, .3);
+  box-shadow: 0 0 calc(30px * var(--ls)) calc(16px * var(--ls)) rgba(5, 6, 15, .3);
+  pointer-events: none;
+}
+
+/* Feine Umlaufbahnen hinter den Gruppen: ein Kreis je Bahn, ein Punkt je Gruppe (zeichnet launcher.js).
+   Sie stehen wie der Himmel fest im Fenster und laufen oben und unten aus. */
+.launcher-orbits {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 3%, #000 20%, #000 80%, transparent 97%);
+  mask-image: linear-gradient(180deg, transparent 3%, #000 20%, #000 80%, transparent 97%);
+  transition: opacity .35s;
+}
+.launcher-orbit {
+  fill: none;
+  stroke: rgba(205, 190, 255, .2);
+  stroke-width: 1;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+  transition: r .52s var(--l-ease);
+  animation: l-fade-in .9s ease both;
+}
+.launcher-node {
+  r: 3px;
+  fill: color-mix(in srgb, var(--tone) 70%, #fff);
+  filter: drop-shadow(0 0 5px var(--tone));
+  transition: cx .52s var(--l-ease), cy .52s var(--l-ease);
+  animation: l-fade-in .9s ease both;
+}
+.launcher.arriving .launcher-orbits { animation: l-fade-in 1.4s ease .9s both; }
+.launcher.menu-active .launcher-orbits { opacity: .4; }
 
 .launcher-group.tone-violet { --tone: #8a5cff; }
 .launcher-group.tone-teal { --tone: #12b394; }
