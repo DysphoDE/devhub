@@ -455,6 +455,7 @@ function rememberLogLine(launcherId, entry) {
   state.logTails.set(launcherId, tail);
   const project = findLauncher(launcherId)?.project;
   if (project && project.id === state.selectedProjectId) schedulePanelRender();
+  if (project) notifyLauncherMenu(project.id);
 }
 
 let panelFrame = 0;
@@ -464,8 +465,8 @@ function schedulePanelRender() {
 }
 
 // Für Starter, die schon vor dem Öffnen der Seite liefen, holt DevHub die letzten Zeilen einmal nach.
-async function loadMissingLogTails() {
-  const project = state.projects.find((item) => item.id === state.selectedProjectId);
+async function loadMissingLogTails(projectId = state.selectedProjectId) {
+  const project = state.projects.find((item) => item.id === projectId);
   if (!project) return;
   for (const launcher of [...project.launchers, ...(project.installers || []), ...(project.tasks || [])].filter((item) => item.runtime.status !== "stopped" && !state.logTails.has(item.id))) {
     state.logTails.set(launcher.id, []);
@@ -473,6 +474,7 @@ async function loadMissingLogTails() {
       const data = await api(`/api/launchers/${launcher.id}/logs`);
       state.logTails.set(launcher.id, data.logs.slice(-4));
       schedulePanelRender();
+      notifyLauncherMenu(project.id);
     } catch { /* der nächste Live-Eintrag füllt die Vorschau */ }
   }
 }
@@ -1527,74 +1529,87 @@ function launcherAction(project) {
   return { id: "folder", label: "Ordner öffnen", run: () => runProjectAction(project.id, "folder") };
 }
 
-// Alle Aktionen eines Projekts für das Menü der Startrampe, in Abschnitten. Die Hauptaktion steht oben.
-function launcherMenu(project) {
+// Alles, was das Aktionsmenü der Startrampe über ein Projekt zeigt und tun kann.
+// Die Darstellung liegt in launcher.js; hier stehen nur Daten und Aktionen.
+function launcherModel(project) {
   const primary = launcherAction(project);
-  const sections = [];
-  const run = [];
-  const openUrl = (url, label = "Im Browser öffnen") => ({ id: `url:${url}`, icon: "arrow-up-right-from-square", label, hint: displayUrl(url),
-    run: () => { markRecent(project.id); window.open(url, "_blank", "noopener"); } });
-  for (const launcher of project.launchers.filter((item) => item.runtime.status === "running" && item.runtime.url)) {
-    run.push(openUrl(launcher.runtime.url, `${launcher.name} öffnen`));
-  }
-  if (project.defaultUrl && webOnline()) run.push(openUrl(project.defaultUrl));
-  for (const launcher of topLaunchers(project)) {
-    const status = launcher.runtime.status;
-    if (status === "starting" || status === "stopping") {
-      run.push({ id: `busy:${launcher.id}`, icon: "spinner", spin: true, label: `${launcher.name} ${status === "starting" ? "startet …" : "stoppt …"}`, hint: launcher.command, disabled: true });
-    } else if (status === "running") {
-      run.push({ id: `stop:${launcher.id}`, icon: "stop", tone: "danger", label: `${launcher.name} stoppen`, hint: sinceTime(launcher.runtime.startedAt) || launcher.command, run: () => runLauncher(launcher.id, "stop") });
-      run.push({ id: `restart:${launcher.id}`, icon: "rotate-right", label: `${launcher.name} neu starten`, hint: launcher.command, run: () => runLauncher(launcher.id, "restart") });
-    } else {
-      run.push({ id: `start:${launcher.id}`, icon: "play", tone: "run", label: `${launcher.name} starten`, hint: launcher.command, run: () => runLauncher(launcher.id, "start") });
-    }
-    if (status !== "stopped" || state.logTails.has(launcher.id)) run.push({ id: `log:${launcher.id}`, icon: "align-left", label: `Protokoll von ${launcher.name}`, hint: statusLabels[status] || "", run: () => openLogs(launcher.id), keepLauncher: true });
-  }
-  for (const installer of project.installers || []) {
-    const busy = busyStatuses.includes(installer.runtime.status);
-    run.push(busy
-      ? { id: `busy:${installer.id}`, icon: "spinner", spin: true, label: `${installer.command} läuft …`, hint: installerReason(installer), disabled: true }
-      : { id: `start:${installer.id}`, icon: "download", tone: installer.state === "missing" ? "warn" : "", label: installer.command, hint: installerReason(installer), run: () => runLauncher(installer.id, "start") });
-  }
-  // Die Hauptaktion steht vorn; fehlt sie in der Liste (etwa „Details zeigen“), kommt sie dazu.
-  const primaryIndex = run.findIndex((item) => item.id === primary.id);
-  if (primaryIndex > 0) run.unshift(...run.splice(primaryIndex, 1));
-  if (primaryIndex >= 0) run[0].primary = true;
-  if (run.length) sections.push({ title: "Starten", items: run });
+  const openUrl = (url) => () => { markRecent(project.id); window.open(url, "_blank", "noopener"); };
+  const lastLine = (id) => {
+    const tail = state.logTails.get(id) || [];
+    const line = [...tail].reverse().find((entry) => String(entry.text || "").trim());
+    return line ? { text: String(line.text).trim().slice(0, 160), stream: line.stream } : null;
+  };
 
-  const tasks = (project.tasks || []).map((task) => {
-    const busy = busyStatuses.includes(task.runtime.status);
-    const lastRun = taskLastRun(task);
-    const last = lastRun ? `${lastRun.outcome === "success" ? "✓" : lastRun.outcome === "failed" ? "✕" : "–"} ${shortAgo(lastRun.finishedAt)}` : task.command;
-    return busy
-      ? { id: `stop:${task.id}`, icon: "stop", tone: "danger", label: `${task.name} abbrechen`, hint: "läuft …", run: () => runLauncher(task.id, "stop") }
-      : { id: `start:${task.id}`, icon: "terminal", label: task.name, hint: last, run: () => runLauncher(task.id, "start") };
+  const starters = topLaunchers(project).map((launcher) => {
+    const status = launcher.runtime.status;
+    return {
+      id: launcher.id, name: launcher.name, command: launcher.command, status,
+      url: launcher.runtime.url ? displayUrl(launcher.runtime.url) : null,
+      since: status === "running" ? sinceTime(launcher.runtime.startedAt) : "",
+      port: launcher.port, parts: (launcher.parts || []).map((part) => part.script),
+      log: status !== "stopped" ? lastLine(launcher.id) : null,
+      error: status === "error" ? (launcher.runtime.message || "abgebrochen") : null,
+      open: status === "running" && launcher.runtime.url ? openUrl(launcher.runtime.url) : null,
+      start: () => runLauncher(launcher.id, "start"),
+      stop: () => runLauncher(launcher.id, "stop"),
+      restart: () => runLauncher(launcher.id, "restart"),
+      showLog: () => openLogs(launcher.id)
+    };
   });
-  if (tasks.length) sections.push({ title: "Skripte", items: tasks });
+
+  const installers = (project.installers || []).map((installer) => ({
+    id: installer.id, command: installer.command, reason: installerReason(installer), missing: installer.state === "missing",
+    busy: busyStatuses.includes(installer.runtime.status), run: () => runLauncher(installer.id, "start")
+  }));
+
+  const scripts = (project.tasks || []).map((task) => {
+    const last = taskLastRun(task);
+    return {
+      id: task.id, name: task.name, command: task.command, busy: busyStatuses.includes(task.runtime.status),
+      last: last ? { outcome: last.outcome, ago: shortAgo(last.finishedAt), duration: last.startedAt ? formatDuration(new Date(last.finishedAt) - new Date(last.startedAt)) : "" } : null,
+      run: () => runLauncher(task.id, "start"), stop: () => runLauncher(task.id, "stop"), showLog: () => openLogs(task.id)
+    };
+  });
 
   const editorName = state.capabilities?.editor.name || "Editor";
-  const open = [];
-  if (state.capabilities?.editor.available) open.push({ id: "editor", icon: "code", label: `In ${editorName} öffnen`, run: () => runProjectAction(project.id, "editor") });
-  if (state.capabilities?.terminal.available) open.push({ id: "terminal", icon: "terminal", label: "Im Terminal öffnen", hint: state.capabilities.terminal.name || "", run: () => runProjectAction(project.id, "terminal") });
-  open.push({ id: "folder", icon: "folder-open", label: isMac ? "Im Finder zeigen" : "Im Ordner zeigen", run: () => runProjectAction(project.id, "folder") });
-  open.push({ id: "copy", icon: "copy", label: "Pfad kopieren", hint: project.relativePath, run: () => copyToClipboard(projectPath(project), "Projektpfad kopiert.") });
-  sections.push({ title: "Öffnen", items: open });
+  const quick = [];
+  const web = project.defaultUrl && webOnline();
+  if (web) quick.push({ id: "browser", key: "b", icon: "globe", label: "Browser", title: displayUrl(project.defaultUrl), run: openUrl(project.defaultUrl) });
+  if (state.capabilities?.editor.available) quick.push({ id: "editor", key: "e", icon: "code", label: editorName.split(" ")[0], title: `In ${editorName} öffnen`, run: () => runProjectAction(project.id, "editor") });
+  if (state.capabilities?.terminal.available) quick.push({ id: "terminal", key: "t", icon: "terminal", label: "Terminal", title: `In ${state.capabilities.terminal.name || "Terminal"} öffnen`, run: () => runProjectAction(project.id, "terminal") });
+  quick.push({ id: "folder", key: "f", icon: "folder-open", regular: true, label: isMac ? "Finder" : "Ordner", title: "Im Ordner zeigen", run: () => runProjectAction(project.id, "folder") });
+  if (project.git) quick.push({ id: "git", key: "g", icon: "code-branch", label: "Git", title: "In der Git-Zentrale öffnen", run: () => { setLauncher(false); openGitWorkspace(project.id); } });
+  quick.push({ id: "copy", key: "c", icon: "copy", regular: true, label: "Pfad", title: projectPath(project), run: () => copyToClipboard(projectPath(project), "Projektpfad kopiert.") });
+  quick.push({ id: "details", key: "d", icon: "sliders", label: "Details", title: "Alle Details in der Werkbank", run: () => showLauncherDetails(project) });
 
-  const more = [];
+  let git = null;
   if (project.git) {
-    const git = gitStatusPresentation(project.git);
-    more.push({ id: "git", icon: "code-branch", label: "In der Git-Zentrale", hint: `${project.git.branch || "detached"} · ${git.label}`, run: () => { setLauncher(false); openGitWorkspace(project.id); } });
+    const presentation = gitStatusPresentation(project.git);
+    const last = project.git.lastCommit;
+    git = {
+      branch: project.git.branch || "detached", kind: presentation.kind, label: presentation.label,
+      commit: last ? { subject: last.subject, ago: shortAgo(last.date), hash: last.hash } : null,
+      activity: Array.isArray(project.git.activity) ? project.git.activity : [],
+      stale: project.git.staleBranches?.length || 0,
+      run: () => { setLauncher(false); openGitWorkspace(project.id); }
+    };
   }
-  more.push({ id: "details", icon: "circle-info", label: "Alle Details", run: () => showLauncherDetails(project) });
+
   const favorite = state.favorites.has(project.id);
-  more.push({ id: "favorite", icon: "star", iconStyle: favorite ? "solid" : "regular", tone: favorite ? "fav" : "", label: favorite ? "Aus Favoriten entfernen" : "Zu Favoriten", keepOpen: true,
-    run: () => { favorite ? state.favorites.delete(project.id) : state.favorites.add(project.id); localStorage.setItem("devhub_favorites", JSON.stringify([...state.favorites])); render(); } });
-  sections.push({ title: "Mehr", items: more });
-  if (!run.some((item) => item.primary)) {
-    const target = sections.flatMap((section) => section.items).find((item) => item.id === primary.id);
-    if (target) target.primary = true;
-  }
-  return sections;
+  return {
+    primary: { ...primary, icon: primary.id.startsWith("url:") ? "arrow-up-right-from-square" : primary.id.startsWith("start:") ? (installers.some((item) => primary.id === `start:${item.id}`) ? "download" : "play") : primary.id === "folder" ? "folder-open" : "sliders",
+      hint: primary.id.startsWith("url:") ? primary.id.slice(4).replace(/^https?:\/\//, "").replace(/\/$/, "") : primary.id.startsWith("start:") ? (findLauncher(primary.id.slice(6))?.launcher.command || "") : "" },
+    url: browserUrl(project) ? displayUrl(browserUrl(project)) : project.defaultUrl ? displayUrl(project.defaultUrl) : null,
+    webOffline: Boolean(project.defaultUrl && !webOnline()),
+    path: project.relativePath, technologies: project.technologies, when: shortAgo(project.modifiedAt),
+    starters, installers, scripts, quick, git, favorite, isSelf: project.isSelf,
+    toggleFavorite: () => { favorite ? state.favorites.delete(project.id) : state.favorites.add(project.id); localStorage.setItem("devhub_favorites", JSON.stringify([...state.favorites])); render(); }
+  };
+}
+
+function notifyLauncherMenu(projectId) {
+  // Wird erst nach bootstrap() aufgerufen, dann existiert die Startrampe schon.
+  if (launcher.menuProjectId === projectId) launcher.refreshMenu();
 }
 
 function showLauncherDetails(project) {
@@ -1616,14 +1631,8 @@ const launcher = createLauncher({
   // Kategorieordner haben Vorrang; ohne sie gruppiert die Startrampe selbst nach Stack.
   categoryGroups: (projects) => projects.some((project) => project.categoryPath) ? projectGroups(projects) : null,
   action: launcherAction,
-  menu: launcherMenu,
-  meta: (project) => ({
-    branch: project.git?.branch || null,
-    git: project.git ? gitStatusPresentation(project.git) : null,
-    url: browserUrl(project) ? displayUrl(browserUrl(project)) : project.defaultUrl ? displayUrl(project.defaultUrl) : null,
-    when: shortAgo(project.modifiedAt),
-    favorite: state.favorites.has(project.id)
-  }),
+  model: launcherModel,
+  onMenuOpen: (project) => loadMissingLogTails(project.id),
   details: showLauncherDetails,
   escapeHtml,
   modKeyLabel: isMac ? "⌘" : "Strg",

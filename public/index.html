@@ -207,9 +207,10 @@
         <label class="launcher-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input id="launcher-input" type="search" placeholder="Projekt, Stack oder Domain …" autocomplete="off" spellcheck="false" aria-label="Projekte filtern">
+          <span id="launcher-count" class="launcher-count" aria-live="polite"></span>
           <kbd>/</kbd>
         </label>
-        <p class="launcher-hint">Klick zeigt alle Aktionen eines Projekts. Tippen filtert, Enter öffnet den ersten Treffer, <kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> startet ihn direkt.</p>
+        <p class="launcher-hint"><span><kbd>↵</kbd> Aktionen</span><span><kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> direkt starten</span><span><kbd>←</kbd><kbd>→</kbd> wandern</span></p>
       </section>
       <div id="launcher-atlas" class="launcher-atlas"></div>
     </div>
