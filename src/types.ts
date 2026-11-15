@@ -107,6 +107,7 @@ export interface ProjectDefinition {
   category: string | null;
   categoryPath: string | null;
   thumbnailPath: string | null;
+  iconPath: string | null;
   modifiedAt: string;
   technologies: string[];
   kind: string;
@@ -153,8 +154,9 @@ export interface PublicTask extends PublicLauncher {
   lastRun: TaskRun | null;
 }
 
-export interface PublicProject extends Omit<ProjectDefinition, "absolutePath" | "thumbnailPath" | "webRoot" | "launchers" | "installers" | "tasks"> {
+export interface PublicProject extends Omit<ProjectDefinition, "absolutePath" | "thumbnailPath" | "iconPath" | "webRoot" | "launchers" | "installers" | "tasks"> {
   thumbnailUrl: string | null;
+  iconUrl: string | null;
   launchers: PublicLauncher[];
   installers: PublicInstaller[];
   tasks: PublicTask[];

@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/shell.css">
   <link rel="stylesheet" href="/projects.css">
   <link rel="stylesheet" href="/git.css">
+  <link rel="stylesheet" href="/launcher.css">
   <link rel="stylesheet" href="/theme-dark.css">
 </head>
 <body>
@@ -118,6 +119,7 @@
           <div class="view-switch" aria-label="Darstellung">
             <button data-view="list" aria-label="Listenansicht" title="Liste" aria-pressed="true"><i class="fa-solid fa-list" aria-hidden="true"></i></button>
             <button data-view="grid" aria-label="Kartenansicht" title="Karten" aria-pressed="false"><i class="fa-solid fa-border-all" aria-hidden="true"></i></button>
+            <button data-view="launcher" aria-label="Startrampe" title="Startrampe" aria-pressed="false"><i class="fa-solid fa-rocket" aria-hidden="true"></i></button>
           </div>
         </section>
 
@@ -192,6 +194,27 @@
       <span><kbd>↑</kbd><kbd>↓</kbd> wählen</span>
     </footer>
   </dialog>
+
+  <section id="launcher" class="launcher" aria-label="Startrampe" hidden>
+    <div class="launcher-sky" aria-hidden="true"></div>
+    <header class="launcher-top">
+      <span class="launcher-brand">devhub</span>
+      <button id="launcher-close" class="launcher-classic" type="button" title="Zurück zur Liste"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Klassische Ansicht</span></button>
+    </header>
+    <div class="launcher-stage">
+      <section class="launcher-intro">
+        <h1>Woran arbeitest du?</h1>
+        <label class="launcher-search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input id="launcher-input" type="search" placeholder="Projekt, Stack oder Domain …" autocomplete="off" spellcheck="false" aria-label="Projekte filtern">
+          <kbd>/</kbd>
+        </label>
+        <p class="launcher-hint">Tippen filtert, Enter führt den ersten Treffer aus. <kbd id="launcher-alt-key">⌥</kbd>-Klick oder Rechtsklick zeigt Details.</p>
+      </section>
+      <div id="launcher-atlas" class="launcher-atlas"></div>
+    </div>
+    <footer id="launcher-status" class="launcher-status"></footer>
+  </section>
 
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="/app.js"></script>

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { affectsProjectMetadata, commitActivity, composedScripts, portFromCommand, scanWorkspace } from "../src/scanner.js";
+import { affectsProjectMetadata, commitActivity, composedScripts, findProjectIcon, portFromCommand, scanWorkspace } from "../src/scanner.js";
 import type { AppConfig } from "../src/types.js";
 
 function testConfig(root: string): AppConfig {
@@ -419,5 +419,38 @@ test("only project-defining files require a full workspace scan", () => {
   }
   for (const file of ["src/app.ts", "src/components/card.php", "deep/a/b/index.html", "assets/img/thumbnail.png", "notes.txt", "src"]) {
     assert.ok(!affectsProjectMetadata(file), file);
+  }
+});
+
+test("findet Projekt-Icons an üblichen Orten und bevorzugt Vektoren vor kleinen Bildern", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "devhub-icon-"));
+  try {
+    assert.equal(await findProjectIcon(root), null);
+
+    await mkdir(path.join(root, "public", "icons"), { recursive: true });
+    await mkdir(path.join(root, "node_modules", "pkg"), { recursive: true });
+    await writeFile(path.join(root, "node_modules", "pkg", "favicon.svg"), "<svg/>");
+    await writeFile(path.join(root, "public", "favicon.ico"), "ico");
+    assert.equal(await findProjectIcon(root), path.join(root, "public", "favicon.ico"));
+
+    await writeFile(path.join(root, "public", "icons", "Apple-Touch-Icon.png"), "png");
+    assert.equal(await findProjectIcon(root), path.join(root, "public", "icons", "Apple-Touch-Icon.png"));
+
+    await mkdir(path.join(root, "img"));
+    await writeFile(path.join(root, "img", "favicon.svg"), "<svg/>");
+    assert.equal(await findProjectIcon(root), path.join(root, "img", "favicon.svg"));
+
+    // Gleicher Name in zwei Ordnern: der Projektordner selbst geht vor.
+    await writeFile(path.join(root, "favicon.svg"), "<svg/>");
+    assert.equal(await findProjectIcon(root), path.join(root, "favicon.svg"));
+
+    const workspace = path.join(root, "workspace");
+    await mkdir(path.join(workspace, "seite", "public"), { recursive: true });
+    await writeFile(path.join(workspace, "seite", "index.html"), "<!doctype html><title>Seite</title>");
+    await writeFile(path.join(workspace, "seite", "public", "favicon.svg"), "<svg/>");
+    const [project] = await scanWorkspace(testConfig(workspace), path.join(root, "devhub-node"));
+    assert.equal(project.iconPath, path.join(workspace, "seite", "public", "favicon.svg"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

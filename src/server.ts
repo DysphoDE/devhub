@@ -88,6 +88,7 @@ function publicProject(project: ProjectDefinition): PublicProject {
     isSelf: project.isSelf,
     descriptionAuto: project.descriptionAuto,
     thumbnailUrl: project.thumbnailPath ? `/api/projects/${project.id}/thumbnail` : null,
+    iconUrl: project.iconPath ? `/api/projects/${project.id}/icon?v=${encodeURIComponent(path.basename(project.iconPath))}` : null,
     launchers: project.launchers.map(({ cwd: _cwd, executable: _executable, args: _args, ...launcher }) => ({
       ...launcher,
       runtime: processManager.getSnapshot(launcher.id)
@@ -353,6 +354,34 @@ async function fetchAll() {
   return result;
 }
 
+const imageTypes: Record<string, string> = {
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+  ".svg": "image/svg+xml", ".ico": "image/x-icon"
+};
+
+// Vorschaubild oder Icon eines Projekts, mit Last-Modified, damit der Browser es nicht bei jedem Zeichnen neu lädt.
+async function sendProjectImage(request: IncomingMessage, response: ServerResponse, filePath: string | null, missing: string): Promise<void> {
+  const fileStats = filePath ? await stat(filePath).catch(() => null) : null;
+  if (!filePath || !fileStats?.isFile()) {
+    sendJson(response, 404, { error: missing });
+    return;
+  }
+  const lastModified = new Date(Math.floor(fileStats.mtimeMs / 1000) * 1000).toUTCString();
+  // SVGs aus Projektordnern dürfen nichts nachladen oder ausführen, falls jemand sie direkt öffnet.
+  const cacheHeaders = { "Cache-Control": "private, max-age=60", "Last-Modified": lastModified, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff" };
+  if (request.headers["if-modified-since"] === lastModified) {
+    response.writeHead(304, cacheHeaders);
+    response.end();
+    return;
+  }
+  response.writeHead(200, {
+    "Content-Type": imageTypes[path.extname(filePath).toLowerCase()] ?? "application/octet-stream",
+    "Content-Length": fileStats.size,
+    ...cacheHeaders
+  });
+  createReadStream(filePath).pipe(response);
+}
+
 function serveStatic(requestPath: string, response: ServerResponse): void {
   const fontAwesomePrefix = "/vendor/fontawesome/";
   const isFontAwesomeAsset = requestPath.startsWith(fontAwesomePrefix);
@@ -371,6 +400,9 @@ function serveStatic(requestPath: string, response: ServerResponse): void {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
     ".woff2": "font/woff2"
   };
   stat(resolved).then((fileStats) => {
@@ -453,34 +485,11 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    const thumbnailMatch = pathname.match(/^\/api\/projects\/([a-f0-9]+)\/thumbnail$/);
-    if (request.method === "GET" && thumbnailMatch) {
-      const project = projects.find((candidate) => candidate.id === thumbnailMatch[1]);
-      if (!project?.thumbnailPath) {
-        sendJson(response, 404, { error: "Kein Vorschaubild vorhanden." });
-        return;
-      }
-      const mimeTypes: Record<string, string> = {
-        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"
-      };
-      const thumbnailStats = await stat(project.thumbnailPath).catch(() => null);
-      if (!thumbnailStats?.isFile()) {
-        sendJson(response, 404, { error: "Kein Vorschaubild vorhanden." });
-        return;
-      }
-      const lastModified = new Date(Math.floor(thumbnailStats.mtimeMs / 1000) * 1000).toUTCString();
-      const cacheHeaders = { "Cache-Control": "private, max-age=60", "Last-Modified": lastModified };
-      if (request.headers["if-modified-since"] === lastModified) {
-        response.writeHead(304, cacheHeaders);
-        response.end();
-        return;
-      }
-      response.writeHead(200, {
-        "Content-Type": mimeTypes[path.extname(project.thumbnailPath).toLowerCase()] ?? "application/octet-stream",
-        "Content-Length": thumbnailStats.size,
-        ...cacheHeaders
-      });
-      createReadStream(project.thumbnailPath).pipe(response);
+    const imageMatch = pathname.match(/^\/api\/projects\/([a-f0-9]+)\/(thumbnail|icon)$/);
+    if (request.method === "GET" && imageMatch) {
+      const project = projects.find((candidate) => candidate.id === imageMatch[1]);
+      const filePath = imageMatch[2] === "icon" ? project?.iconPath : project?.thumbnailPath;
+      await sendProjectImage(request, response, filePath ?? null, imageMatch[2] === "icon" ? "Kein Icon vorhanden." : "Kein Vorschaubild vorhanden.");
       return;
     }
 

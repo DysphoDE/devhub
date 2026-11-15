@@ -21,6 +21,12 @@ const starterFiles = new Map<string, LauncherKind>([
 ]);
 const platformStarterKinds = new Set<LauncherKind>(isWindows ? ["batch", "command", "powershell"] : ["powershell", "shell"]);
 const thumbnailNames = new Set(["thumbnail.jpg", "thumbnail.jpeg", "thumbnail.png", "thumbnail.webp", "thumbnail.gif"]);
+// Wo Projekte ihr Favicon oder Logo üblicherweise ablegen. Reihenfolge der Namen ist die Vorliebe:
+// Vektor vor dem großen Touch-Icon, kleine PNGs und .ico nur als Notnagel, Logos zuletzt (oft breite Schriftzüge).
+const iconDirectories = ["", "public", "public/assets", "public/icons", "public/img", "public/images", "static", "assets", "img", "images",
+  "src/assets", "app/assets", "resources/images", "design/brand", "docs"];
+const iconNames = ["favicon.svg", "icon.svg", "apple-touch-icon.png", "icon.png", "favicon.png", "favicon-32x32.png", "favicon-32.png",
+  "favicon.ico", "logo.svg", "logo.png"];
 // Manifeste und Konfigurationen, die einen Ordner zweifelsfrei zu einem Projekt machen.
 const projectManifestFiles = new Set([
   "package.json", "composer.json", "project.ini", "requirements.txt", "pyproject.toml", "cargo.toml",
@@ -425,6 +431,26 @@ function hasDirectProjectEvidence(entries: Dirent[]): boolean {
 
 // Letzte Instanz für Ordner ohne eigene Spuren und ohne Unterprojekte: Liegt irgendwo darunter
 // überhaupt Code? Sonst ist es eine Ablage (Bilder, PDFs, Dokumentation) und kein Projekt.
+/** Sucht ein Projekt-Icon an den üblichen Orten. Liest je Ordner nur einmal das Verzeichnis. */
+export async function findProjectIcon(projectPath: string): Promise<string | null> {
+  const found = new Map<string, string>();
+  await Promise.all(iconDirectories.map(async (directory) => {
+    for (const entry of await readDirectoryEntries(path.join(projectPath, directory))) {
+      const name = entry.name.toLowerCase();
+      if (!entry.isFile() || !iconNames.includes(name)) continue;
+      const key = `${name}\0${iconDirectories.indexOf(directory)}`;
+      found.set(key, path.join(projectPath, directory, entry.name));
+    }
+  }));
+  for (const name of iconNames) {
+    for (let index = 0; index < iconDirectories.length; index += 1) {
+      const match = found.get(`${name}\0${index}`);
+      if (match) return match;
+    }
+  }
+  return null;
+}
+
 async function containsSourceCode(directory: string, entries: Dirent[], ignored: Set<string>, depth = 3): Promise<boolean> {
   if (entries.some(isSourceFile)) return true;
   if (depth <= 0) return false;
@@ -851,6 +877,7 @@ async function scanProject(discovered: DiscoveredProject, config: AppConfig, own
     category: discovered.categorySegments.length ? discovered.categorySegments.map(humanize).join(" / ") : null,
     categoryPath: discovered.categorySegments.length ? discovered.categorySegments.join("/") : null,
     thumbnailPath: evidence.thumbnailPath,
+    iconPath: await findProjectIcon(projectPath),
     modifiedAt: new Date(evidence.maxModifiedMs || Date.now()).toISOString(),
     technologies: sortedTechnologies.length ? sortedTechnologies : ["Projektordner"],
     kind: sortedTechnologies[0] ?? "Projektordner",

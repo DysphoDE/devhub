@@ -1,5 +1,6 @@
 import { createGitWorkspace } from "./git-workspace.js";
 import { createPalette } from "./palette.js";
+import { createLauncher } from "./launcher.js";
 
 const storedFavorites = JSON.parse(localStorage.getItem("devhub_favorites") || "[]");
 const storedRecent = JSON.parse(localStorage.getItem("devhub_recent") || "[]");
@@ -19,6 +20,8 @@ const state = {
   activeGitProjectId: localStorage.getItem("devhub_git_project") || null,
   sort: localStorage.getItem("devhub_sort") || "smart",
   view: localStorage.getItem("devhub_view") === "grid" ? "grid" : "list",
+  // Die Startrampe liegt über Liste oder Karten; beim Schließen kommt die zuletzt gewählte Ansicht zurück.
+  launcher: localStorage.getItem("devhub_launcher") === "1",
   group: localStorage.getItem("devhub_group") === "category" ? "category" : "none",
   favorites: new Set(Array.isArray(storedFavorites) ? storedFavorites : []),
   recent: Array.isArray(storedRecent) ? storedRecent : [],
@@ -269,17 +272,26 @@ function getVisibleProjects() {
       ...project.launchers.flatMap((launcher) => [launcher.name, launcher.command, launcher.relativeCwd])]
       .join(" ").toLocaleLowerCase("de").includes(query);
   });
-  const recentIndex = (project) => { const index = state.recent.indexOf(project.id); return index < 0 ? 999 : index; };
   projects.sort((a, b) => {
     if (state.sort === "name") return a.name.localeCompare(b.name, "de");
     if (state.sort === "modified") return new Date(b.modifiedAt) - new Date(a.modifiedAt);
     if (state.sort === "opened") return recentIndex(a) - recentIndex(b) || a.name.localeCompare(b.name, "de");
-    return Number(projectIsRunning(b)) - Number(projectIsRunning(a))
-      || Number(state.favorites.has(b.id)) - Number(state.favorites.has(a.id))
-      || recentIndex(a) - recentIndex(b)
-      || new Date(b.modifiedAt) - new Date(a.modifiedAt);
+    return smartOrder(a, b);
   });
   return projects;
+}
+
+function recentIndex(project) {
+  const index = state.recent.indexOf(project.id);
+  return index < 0 ? 999 : index;
+}
+
+// Empfohlene Reihenfolge: Laufendes, Favoriten, zuletzt Geöffnetes, dann zuletzt Geändertes.
+function smartOrder(a, b) {
+  return Number(projectIsRunning(b)) - Number(projectIsRunning(a))
+    || Number(state.favorites.has(b.id)) - Number(state.favorites.has(a.id))
+    || recentIndex(a) - recentIndex(b)
+    || new Date(b.modifiedAt) - new Date(a.modifiedAt);
 }
 
 function gitConflictCount(git) {
@@ -1018,7 +1030,8 @@ function render(preserveFocus = true) {
   renderRemote();
   renderGitPage();
   renderWorkspaceNavigation();
-  document.querySelectorAll("[data-view]").forEach((button) => { button.classList.toggle("active", button.dataset.view === state.view); button.setAttribute("aria-pressed", String(button.dataset.view === state.view)); });
+  document.querySelectorAll("[data-view]").forEach((button) => { const active = state.launcher ? button.dataset.view === "launcher" : button.dataset.view === state.view; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
+  if (launcher.isOpen) launcher.render();
   document.querySelectorAll("[data-mobile-filter]").forEach((button) => { const active = button.dataset.mobileFilter === state.filter; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
   if (focusKey) {
     const target = document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
@@ -1382,7 +1395,14 @@ elements.search.addEventListener("input", () => {
   render(false);
 });
 elements.sort.addEventListener("change", () => { state.sort = elements.sort.value; localStorage.setItem("devhub_sort", state.sort); render(false); });
-document.querySelector(".view-switch").addEventListener("click", (event) => { const button = event.target.closest("[data-view]"); if (!button) return; state.view = button.dataset.view; localStorage.setItem("devhub_view", state.view); render(false); });
+document.querySelector(".view-switch").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-view]");
+  if (!button) return;
+  if (button.dataset.view === "launcher") { setLauncher(true); return; }
+  state.view = button.dataset.view;
+  localStorage.setItem("devhub_view", state.view);
+  render(false);
+});
 elements.groupToggle.addEventListener("click", () => { state.group = state.group === "category" ? "none" : "category"; localStorage.setItem("devhub_group", state.group); render(false); });
 elements.rescan.addEventListener("click", rescan); elements.emptyAction.addEventListener("click", () => state.projects.length ? resetFilters() : openWorkspaceSettings());
 elements.workspaceSettings.addEventListener("click", openWorkspaceSettings);
@@ -1419,7 +1439,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !elements.svcPanel.hidden) { setServicePanel(false); elements.svcPill.focus(); return; }
   if (event.key === "Escape" && !elements.panel.hidden && !widePanel.matches && !document.querySelector("dialog[open]")) { closeProjectPanel(); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") { event.preventDefault(); palette.open(); return; }
-  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) { event.preventDefault(); elements.search.focus(); }
+  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) { event.preventDefault(); (launcher.isOpen ? document.querySelector("#launcher-input") : elements.search).focus(); }
 });
 
 const gitWorkspace = createGitWorkspace({ root: elements.gitPage, state, api, renderApp: () => render(false), renderPatch, escapeHtml, toast, projectAction: runProjectAction, rescan });
@@ -1450,6 +1470,8 @@ function paletteItems() {
     if (project.git) items.push({ ...base, icon: "code-branch", label: `${project.name} in der Git-Zentrale`, hint: project.git.dirty ? `${project.git.changedFiles} geändert` : project.git.branch || "", run: () => openGitWorkspace(project.id) });
   }
   const command = (icon, label, hint, run, keywords = "") => items.push({ group: "Befehle", icon, label, hint, run, keywords });
+  if (state.launcher) command("list", "Klassische Ansicht", "Liste oder Karten", () => setLauncher(false), "startrampe schließen liste");
+  else command("rocket", "Startrampe öffnen", "Alle Projekte auf einen Blick", () => setLauncher(true), "launcher start übersicht");
   const stack = state.stack;
   if (stack?.installed) {
     const web = webOnline();
@@ -1487,5 +1509,48 @@ async function loadGithubRepositories() {
 
 const palette = createPalette({ items: paletteItems, escapeHtml, onOpen: loadGithubRepositories });
 document.querySelector("#palette-open").addEventListener("click", () => palette.open());
+
+// Hauptaktion eines Projekts in der Startrampe. Sie folgt rowAction, stoppt aber nie etwas:
+// Ein laufender Starter ohne Adresse und alles, was gerade startet, öffnet stattdessen die Details.
+function launcherAction(project) {
+  const details = { label: "Details zeigen", run: () => showLauncherDetails(project) };
+  const openUrl = (url) => ({ label: `${displayUrl(url)} öffnen`, run: () => { markRecent(project.id); window.open(url, "_blank", "noopener"); } });
+  if (project.isSelf) return details;
+  const active = activeLauncher(project);
+  if (active) return active.runtime.status === "running" && active.runtime.url ? openUrl(active.runtime.url) : details;
+  if (activeInstaller(project)) return details;
+  const missing = blockingInstaller(project);
+  if (missing) return { label: `${missing.command} ausführen`, run: () => runLauncher(missing.id, "start") };
+  if (project.defaultUrl && webOnline()) return openUrl(project.defaultUrl);
+  const preferred = preferredLauncher(project);
+  if (preferred) return { label: `${preferred.name} starten`, run: () => runLauncher(preferred.id, "start") };
+  return { label: "Ordner öffnen", run: () => runProjectAction(project.id, "folder") };
+}
+
+function showLauncherDetails(project) {
+  setLauncher(false);
+  openProjectDetails(project.id, { focusRow: true });
+}
+
+function setLauncher(open) {
+  state.launcher = open;
+  if (open) localStorage.setItem("devhub_launcher", "1");
+  else localStorage.removeItem("devhub_launcher");
+  if (open) launcher.open();
+  else launcher.close();
+  render(false);
+}
+
+const launcher = createLauncher({
+  projects: () => [...state.projects].sort(smartOrder),
+  // Kategorieordner haben Vorrang; ohne sie gruppiert die Startrampe selbst nach Stack.
+  categoryGroups: (projects) => projects.some((project) => project.categoryPath) ? projectGroups(projects) : null,
+  action: launcherAction,
+  details: showLauncherDetails,
+  escapeHtml,
+  altKeyLabel: isMac ? "⌥" : "Alt",
+  onClose: () => setLauncher(false)
+});
+if (state.launcher) launcher.open();
 
 bootstrap();
