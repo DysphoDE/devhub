@@ -3,111 +3,81 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#17202c">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05060f">
   <title>DevHub Workbench</title>
-  <script src="/theme.js"></script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/vendor/fontawesome/css/fontawesome.min.css">
   <link rel="stylesheet" href="/vendor/fontawesome/css/solid.min.css">
   <link rel="stylesheet" href="/vendor/fontawesome/css/regular.min.css">
   <link rel="stylesheet" href="/base.css">
-  <link rel="stylesheet" href="/shell.css">
+  <link rel="stylesheet" href="/sky.css">
   <link rel="stylesheet" href="/projects.css">
   <link rel="stylesheet" href="/git.css">
   <link rel="stylesheet" href="/launcher.css">
-  <link rel="stylesheet" href="/theme-dark.css">
 </head>
 <body>
+  <div class="hub-sky" aria-hidden="true"></div>
+  <canvas id="sky-scene" class="hub-scene" aria-hidden="true"></canvas>
   <div class="app-shell">
-    <aside class="sidebar" aria-label="DevHub Navigation">
-      <div class="sidebar-top">
-        <a class="brand" href="/" aria-label="DevHub Startseite">
-          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="brand-copy"><strong>DevHub</strong></span>
-        </a>
-        <button id="theme-toggle" class="wb-theme-toggle" type="button" aria-label="Darstellung wechseln"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i></button>
-        <button id="mobile-search" class="sidebar-icon mobile-only" aria-label="Suche öffnen"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+    <header class="hub-top" aria-label="DevHub">
+      <a class="hub-brand" href="/" aria-label="DevHub Startseite">devhub</a>
+      <nav id="view-filters" class="hub-nav" aria-label="Orte">
+        <button class="side-link active" title="Alle Projekte" data-filter="all" data-page="projects" aria-pressed="true"><span>Projekte</span><b id="all-count">0</b></button>
+        <button class="side-link git-page-link" title="Git-Zentrale" data-page="git" aria-pressed="false"><span>Git-Zentrale</span><b id="git-repository-count">0</b></button>
+        <button class="side-link attention-link project-filter-link" id="view-attention" title="Projekte mit offenen Änderungen, ungepushten Commits, Konflikten oder abgebrochenen Startern" data-filter="attention" data-page="projects" aria-pressed="false" hidden><span>Aufmerksamkeit</span><b id="attention-count">0</b></button>
+        <button class="side-link project-filter-link" id="view-running" data-filter="running" data-page="projects" aria-pressed="false" hidden><span>Läuft</span><b id="running-filter-count">0</b></button>
+        <button class="side-link project-filter-link" data-filter="favorites" data-page="projects" aria-pressed="false"><span>Favoriten</span><b id="favorite-count"></b></button>
+        <button class="side-link project-filter-link" id="view-recent" data-filter="recent" data-page="projects" aria-pressed="false" hidden><span>Zuletzt</span><b id="recent-count">0</b></button>
+      </nav>
+      <span class="hub-spacer"></span>
+      <div class="view-switch" aria-label="Darstellung">
+        <button data-view="launcher" aria-label="Bahnen um den Planeten" title="Bahnen" aria-pressed="false"><i class="fa-solid fa-circle-nodes" aria-hidden="true"></i></button>
+        <button data-view="list" aria-label="Listenansicht" title="Liste" aria-pressed="true"><i class="fa-solid fa-list" aria-hidden="true"></i></button>
       </div>
-
-      <section class="side-group" aria-labelledby="views-heading">
-        <p class="side-label" id="views-heading">Arbeitsbereich</p>
-        <nav id="view-filters" class="side-nav">
-          <button class="side-link active" aria-label="Alle Projekte" title="Alle Projekte" data-filter="all" data-page="projects" aria-pressed="true"><span class="side-icon"><i class="fa-solid fa-house" aria-hidden="true"></i></span><span>Projekte</span><b id="all-count">0</b></button>
-          <button class="side-link git-page-link" aria-label="Git-Zentrale" title="Git-Zentrale" data-page="git" aria-pressed="false"><span class="side-icon"><i class="fa-solid fa-code-branch" aria-hidden="true"></i></span><span>Git-Zentrale</span><b id="git-repository-count">0</b></button>
-          <span class="side-nav-divider" aria-hidden="true"></span><span class="side-context-label project-filter-link">Ansichten</span>
-          <button class="side-link project-filter-link" id="view-running" data-filter="running" data-page="projects" aria-pressed="false" hidden><span class="side-icon pulse-icon"></span><span>Läuft gerade</span><b id="running-filter-count">0</b></button>
-          <button class="side-link attention-link project-filter-link" id="view-attention" data-filter="attention" data-page="projects" aria-pressed="false" hidden><span class="side-icon attention-icon"><i class="fa-solid fa-exclamation" aria-hidden="true"></i></span><span title="Projekte mit offenen Änderungen, ungepushten Commits, Konflikten oder abgebrochenen Startern">Aufmerksamkeit</span><b id="attention-count">0</b></button>
-          <button class="side-link project-filter-link" data-filter="favorites" data-page="projects" aria-pressed="false"><span class="side-icon"><i class="fa-regular fa-star" aria-hidden="true"></i></span><span>Favoriten</span><b id="favorite-count"></b></button>
-          <button class="side-link project-filter-link" id="view-recent" data-filter="recent" data-page="projects" aria-pressed="false" hidden><span class="side-icon"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></span><span>Zuletzt geöffnet</span><b id="recent-count">0</b></button>
-        </nav>
-      </section>
-
-      <div id="sidebar-git-repositories" class="sidebar-git-repositories" hidden></div>
-
-
-      <button id="sidebar-workspace-settings" class="sidebar-workspace" type="button" title="Workspace verwalten: Ordner wählen und neu einlesen">
-        <i class="fa-solid fa-folder-tree" aria-hidden="true"></i>
-        <span><strong>Workspace</strong><small><span class="secure-dot" title="DevHub ist nur von diesem Rechner aus erreichbar"></span><code id="local-address">127.0.0.1</code></small></span>
-        <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+      <label class="global-search">
+        <i class="fa-solid fa-magnifying-glass global-search-icon" aria-hidden="true"></i>
+        <span id="workspace-search-label" class="sr-only">Projekte durchsuchen</span>
+        <input id="search" type="search" placeholder="Projekte durchsuchen …" autocomplete="off">
+      </label>
+      <div class="wb-svc" id="svc">
+        <button id="svc-pill" class="wb-svc-pill" type="button" aria-expanded="false" aria-controls="svc-panel" aria-haspopup="dialog">
+          <i class="wb-dot" aria-hidden="true"></i><span id="svc-name">Dienste</span><small id="svc-state">werden geprüft</small>
+        </button>
+        <div id="svc-panel" class="wb-svc-panel" role="dialog" aria-label="Lokale Dienste" hidden></div>
+      </div>
+      <button id="workspace-settings" class="workspace-context" type="button" aria-haspopup="dialog" aria-controls="workspace-dialog">
+        <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
+        <span id="drive-label" class="workspace-context-name">Workspace</span>
+        <code id="workspace-path" class="workspace-context-path">loading</code>
       </button>
+      <button id="rescan" class="workspace-header-refresh" type="button" title="Workspace aktualisieren" aria-label="Workspace aktualisieren">
+        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+      </button>
+      <button id="workspace-primary-action" class="workspace-header-primary" type="button" hidden>
+        <i id="workspace-primary-icon" class="fa-solid fa-plus" aria-hidden="true"></i>
+        <span id="workspace-primary-label">Repository hinzufügen</span>
+      </button>
+      <button id="palette-open" class="hub-palette" type="button" aria-haspopup="dialog" aria-controls="palette" title="Befehlspalette: Projekte, Aktionen und GitHub-Repositories"><i class="fa-solid fa-terminal" aria-hidden="true"></i><span>Befehle</span><kbd id="palette-shortcut">⌘K</kbd></button>
+    </header>
+
+    <aside class="sidebar" aria-label="Repositories">
+      <div id="sidebar-git-repositories" class="sidebar-git-repositories" hidden></div>
     </aside>
 
     <main class="workspace">
-      <header class="workspace-header" aria-label="Arbeitsbereich">
-        <div class="workspace-header-identity">
-          <div class="workspace-header-title">
-            <h1 id="workspace-page-title">Projekte</h1>
-            <span id="workspace-page-count" class="workspace-header-count" aria-label="Anzahl Projekte">0</span>
-          </div>
-          <button id="workspace-settings" class="workspace-context" type="button" aria-haspopup="dialog" aria-controls="workspace-dialog">
-            <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
-            <span id="drive-label" class="workspace-context-name">Workspace</span>
-            <code id="workspace-path" class="workspace-context-path">loading</code>
-            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-          </button>
-        </div>
-        <div class="workspace-header-actions">
-          <label class="global-search">
-            <i class="fa-solid fa-magnifying-glass global-search-icon" aria-hidden="true"></i>
-            <span id="workspace-search-label" class="sr-only">Projekte durchsuchen</span>
-            <input id="search" type="search" placeholder="Projekte durchsuchen …" autocomplete="off">
-            <button id="palette-open" class="wb-search-palette" type="button" aria-haspopup="dialog" aria-controls="palette" title="Befehlspalette: Projekte, Aktionen und GitHub-Repositories"><kbd id="palette-shortcut">⌘K</kbd></button>
-          </label>
-          <div class="wb-svc" id="svc">
-            <button id="svc-pill" class="wb-svc-pill" type="button" aria-expanded="false" aria-controls="svc-panel" aria-haspopup="dialog">
-              <i class="wb-dot" aria-hidden="true"></i><span id="svc-name">Dienste</span><small id="svc-state">werden geprüft</small>
-            </button>
-            <div id="svc-panel" class="wb-svc-panel" role="dialog" aria-label="Lokale Dienste" hidden></div>
-          </div>
-          <button id="rescan" class="workspace-header-refresh" type="button" title="Workspace aktualisieren" aria-label="Workspace aktualisieren">
-            <i class="fa-solid fa-rotate" aria-hidden="true"></i>
-          </button>
-          <button id="workspace-primary-action" class="workspace-header-primary" type="button">
-            <i id="workspace-primary-icon" class="fa-regular fa-folder-open" aria-hidden="true"></i>
-            <span id="workspace-primary-label">Workspace auswählen</span>
-          </button>
-        </div>
-      </header>
-
-      <nav id="mobile-workspace-tabs" class="mobile-workspace-tabs" aria-label="Arbeitsbereich wechseln">
-        <button data-page="projects" class="active" aria-pressed="true"><i class="fa-solid fa-border-all" aria-hidden="true"></i>Projekte</button>
-        <button aria-label="Git-Zentrale" title="Git-Zentrale" data-page="git" aria-pressed="false"><i class="fa-solid fa-code-branch" aria-hidden="true"></i>Git</button>
-      </nav>
-
       <div id="projects-page">
-        <div id="attention" class="wb-attention" role="status" hidden></div>
-
-        <nav id="mobile-view-filters" class="mobile-filter-row" aria-label="Mobile Projektfilter">
-        <button data-mobile-filter="all" class="active" aria-pressed="true">Alle</button>
-        <button data-mobile-filter="running" aria-pressed="false">Läuft</button>
-        <button data-mobile-filter="attention" aria-pressed="false">Aufmerksamkeit</button>
-        <button data-mobile-filter="favorites" aria-pressed="false">Favoriten</button>
-        <button data-mobile-filter="recent" aria-pressed="false">Zuletzt</button>
-        </nav>
-
+        <div class="list-orbit" aria-hidden="true"></div>
         <section class="control-row wb-toolbar" aria-label="Projektliste steuern">
-          <label class="wb-select"><span class="sr-only">Sortierung</span><select id="sort"><option value="smart">Empfohlen</option><option value="modified">Zuletzt geändert</option><option value="name">Name A–Z</option><option value="opened">Zuletzt geöffnet</option></select></label>
+          <div id="list-sorts" class="list-sorts" role="group" aria-label="Reihenfolge">
+            <p class="list-cap">Reihenfolge</p>
+            <button type="button" data-sort="modified">Zuletzt bearbeitet</button>
+            <button type="button" data-sort="smart">Empfohlen</button>
+            <button type="button" data-sort="opened">Zuletzt geöffnet</button>
+            <button type="button" data-sort="name">Name</button>
+          </div>
+          <div id="list-search-slot" class="list-search-slot"></div>
+          <label class="wb-select wb-sort-select"><span class="sr-only">Sortierung</span><select id="sort"><option value="smart">Empfohlen</option><option value="modified">Zuletzt geändert</option><option value="name">Name A–Z</option><option value="opened">Zuletzt geöffnet</option></select></label>
           <label class="wb-select" id="category-select-wrap" hidden><span class="sr-only">Kategorie filtern</span><select id="category-select"><option value="">Alle Kategorien</option></select></label>
           <label class="wb-select"><span class="sr-only">Technologie filtern</span><select id="tech-select"><option value="">Alle Technologien</option></select></label>
           <span class="result-label" hidden><b id="result-count">0</b> von <span id="result-total">0</span> sichtbar</span>
@@ -116,16 +86,13 @@
           <p id="scan-status" class="scan-status" aria-live="polite">Bereit</p>
           <button id="density-toggle" class="group-toggle" type="button" aria-pressed="false" title="Zeilen enger setzen"><i class="fa-solid fa-bars" aria-hidden="true"></i><span>Kompakt</span></button>
           <button id="group-toggle" class="group-toggle" aria-pressed="false" title="Projekte nach ihrem Kategorieordner gruppieren"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>Gruppieren</span></button>
-          <div class="view-switch" aria-label="Darstellung">
-            <button data-view="list" aria-label="Listenansicht" title="Liste" aria-pressed="true"><i class="fa-solid fa-list" aria-hidden="true"></i></button>
-            <button data-view="grid" aria-label="Kartenansicht" title="Karten" aria-pressed="false"><i class="fa-solid fa-border-all" aria-hidden="true"></i></button>
-            <button data-view="launcher" aria-label="Startrampe" title="Startrampe" aria-pressed="false"><i class="fa-solid fa-rocket" aria-hidden="true"></i></button>
-          </div>
+          <p class="list-keys"><span><kbd>↑</kbd><kbd>↓</kbd> entlang der Bahn</span><span><kbd>↵</kbd> Hauptaktion</span></p>
         </section>
 
         <div id="project-split" class="wb-split">
           <div class="wb-split-main">
-            <section id="project-grid" class="project-grid" aria-label="Projekte"></section>
+            <div id="attention" class="wb-attention" role="status" hidden></div>
+            <section id="project-grid" class="project-grid wb-rows" aria-label="Projekte"></section>
             <section id="empty-state" class="empty-state" hidden>
               <div class="empty-glyph" aria-hidden="true"><span></span></div>
               <h2 id="empty-title">Keine Projekte gefunden</h2>
@@ -196,12 +163,6 @@
   </dialog>
 
   <section id="launcher" class="launcher" aria-label="Startrampe" hidden>
-    <div class="launcher-sky" aria-hidden="true"></div>
-    <canvas class="launcher-scene" aria-hidden="true"></canvas>
-    <header class="launcher-top">
-      <span class="launcher-brand">devhub</span>
-      <button id="launcher-close" class="launcher-classic" type="button" title="Zurück zur Liste"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Klassische Ansicht</span></button>
-    </header>
     <div class="launcher-stage">
       <section class="launcher-intro">
         <h1>Woran arbeitest du?</h1>
@@ -211,7 +172,7 @@
           <span id="launcher-count" class="launcher-count" aria-live="polite"></span>
           <kbd>/</kbd>
         </label>
-        <p class="launcher-hint"><span><kbd>↵</kbd> Aktionen</span><span><kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> direkt starten</span><span><kbd>←</kbd><kbd>→</kbd> wandern</span></p>
+        <p class="launcher-hint"><span><kbd>↵</kbd> Aktionen</span><span><kbd>Alt</kbd> Klick: Station</span><span><kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> direkt starten</span><span><kbd>←</kbd><kbd>→</kbd> wandern</span></p>
       </section>
       <div id="launcher-atlas" class="launcher-atlas"></div>
     </div>

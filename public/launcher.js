@@ -1,16 +1,21 @@
-// Startrampe: alle Projekte als Sternbild um den Planeten im Hintergrund.
+// Startrampe: alle Projekte als Sternbild um den Planeten im Hintergrund. Sie ist die Projektansicht „Bahnen“;
+// der Himmel dahinter gehört der ganzen App und bleibt auch hinter Liste, Station und Git-Zentrale stehen.
 // Ein Klick öffnet das Aktionsmenü, Tippen filtert, Enter öffnet das Menü des ersten Treffers.
 // Daten und Aktionen liefert app.js (model, action); hier liegen Layout, Bewegung, Menü und Tastatur.
 // Den Himmel selbst rechnet launcher-scene.js.
 import { createScene, planetGeometry, limbX as planetLimbX } from "./launcher-scene.js";
 
-export function createLauncher({ projects, categoryGroups, action, model, onMenuOpen, details, escapeHtml: esc, onClose, modKeyLabel }) {
+// Farben der Gruppen, in der Reihenfolge der Kategorien. Liste und Karten nutzen dieselbe Folge.
+export const categoryTones = ["teal", "amber", "rose", "blue", "green", "orange", "cyan"];
+
+export function createLauncher({ projects, everything, signals, total, heading, categoryGroups, action, model, onMenuOpen, details, escapeHtml: esc, modKeyLabel }) {
   const root = document.querySelector("#launcher");
   const atlas = document.querySelector("#launcher-atlas");
   const input = document.querySelector("#launcher-input");
   const status = document.querySelector("#launcher-status");
   const count = document.querySelector("#launcher-count");
   const intro = root.querySelector(".launcher-intro");
+  const title = intro.querySelector("h1");
   document.querySelector("#launcher-mod-key").textContent = modKeyLabel;
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -22,32 +27,35 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
   let entrance = false;
   let active = false;
   let leaving = 0;
+  let opened = false;
 
   // ───── Himmel ─────
   // Ohne WebGL2 bleibt ein gemalter Himmel aus CSS-Verläufen (.no-gl), an derselben Stelle.
-  const canvas = root.querySelector(".launcher-scene");
+  const canvas = document.querySelector("#sky-scene");
   const scene = createScene(canvas, { calm: calm.matches });
-  if (!scene) root.classList.add("no-gl");
+  if (!scene) document.documentElement.classList.add("no-gl");
   let planet = planetGeometry();
 
   function measure() {
     planet = planetGeometry();
-    root.style.setProperty("--planet-x", `${planet.cx.toFixed(1)}px`);
-    root.style.setProperty("--planet-y", `${planet.cy.toFixed(1)}px`);
-    root.style.setProperty("--planet-r", `${planet.r.toFixed(1)}px`);
+    const style = document.documentElement.style;
+    style.setProperty("--planet-x", `${planet.cx.toFixed(1)}px`);
+    style.setProperty("--planet-y", `${planet.cy.toFixed(1)}px`);
+    style.setProperty("--planet-r", `${planet.r.toFixed(1)}px`);
   }
+  measure();
+  scene?.start();
 
   // x-Position des Planetenrands auf Höhe y (Viewport-Pixel).
   const limbX = (y) => planetLimbX(y, planet);
 
   // ───── Hilfen ─────
   const stackGroups = [
-    { key: "web", label: "Web", tone: "violet", kinds: ["HTML", "Static", "PHP-Seite"] },
+    { key: "web", label: "Web", tone: "cyan", kinds: ["HTML", "Static", "PHP-Seite"] },
     { key: "php", label: "PHP", tone: "teal", kinds: ["PHP", "Laravel", "Symfony"] },
     { key: "js", label: "JavaScript", tone: "blue", kinds: ["React", "Vue", "Next.js", "Node.js", "Svelte", "Astro"] },
     { key: "py", label: "Python", tone: "amber", kinds: ["Python"] }
   ];
-  const categoryTones = ["violet", "teal", "amber", "rose", "blue", "green", "orange"];
 
   const fold = (value) => String(value ?? "").toLocaleLowerCase("de").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
   const stripEmoji = (value) => String(value).replace(/^[\p{Extended_Pictographic}️‍\s]+/u, "").trim() || String(value);
@@ -216,7 +224,14 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     return a.cols < b.cols;
   }
 
+  // x-Position einer Bahn mit Radius radius auf Höhe y. Unterhalb des Fensters (Scrollen) läuft sie gerade weiter.
+  function arcX(radius, y) {
+    const dy = Math.min(Math.max(y, L.top), innerHeight - L.bottom) - planet.cy;
+    return planet.cx + Math.sqrt(Math.max(0, radius * radius - dy * dy));
+  }
+
   function layout() {
+    if (atlas.querySelector(".launcher-signals")) { layoutSignals(); return; }
     const sections = [...atlas.querySelectorAll(".launcher-group")];
     if (!wide.matches || !sections.length) {
       atlas.classList.remove("placed");
@@ -240,12 +255,6 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const D = scaled(factor);
     atlas.style.setProperty("--ls", factor.toFixed(3));
     const atlasTop = atlas.getBoundingClientRect().top + root.scrollTop;
-
-    // x-Position einer Bahn mit Radius radius auf Höhe y. Unterhalb des Fensters (Scrollen) läuft sie gerade weiter.
-    const arcX = (radius, y) => {
-      const dy = Math.min(Math.max(y, L.top), innerHeight - L.bottom) - planet.cy;
-      return planet.cx + Math.sqrt(Math.max(0, radius * radius - dy * dy));
-    };
 
     // Freie Breite weitet die Abstände zwischen den Bahnen, bis zu einer Obergrenze.
     const spare = Math.max(0, right - rim - D.margin - plan.span * factor);
@@ -284,6 +293,86 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     drawOrbits(plan.fits ? paths : []);
   }
 
+  // ───── Aufmerksamkeit: was dich braucht, steht als Karte auf der innersten Bahn ─────
+  // Alle übrigen Projekte bleiben als gedimmte Symbole auf den äußeren Bahnen sichtbar.
+  const CARD = { width: 440, height: 112, gap: 26, ring: 56 };
+  const QUIET = { size: 32, step: 52, ring: 62 };
+  let signalActs = new Map();
+
+  function signalsMarkup(list, words, quiet) {
+    signalActs = new Map();
+    const cards = list.map((signal, index) => {
+      if (signal.action) signalActs.set(String(index), signal.action.run);
+      const project = signal.project;
+      const mark = project ? icon(project, titleParts(project).title, state(project)[0]) : `<span class="launcher-signal-glyph" aria-hidden="true">${fa(signal.icon || "triangle-exclamation")}</span>`;
+      const text = `<span class="launcher-signal-text"><span class="launcher-signal-kind">${esc(signal.kind)}</span><b>${project ? highlight(titleParts(project).title, words) : esc(signal.title)}</b><small>${esc(signal.text)}</small></span>`;
+      const main = project
+        ? `<button type="button" class="launcher-signal-main" data-launch="${esc(project.id)}" aria-haspopup="menu" aria-label="${esc(`${project.name} · ${signal.kind}`)}">${mark}${text}</button>`
+        : `<div class="launcher-signal-main">${mark}${text}</div>`;
+      const act = signal.action ? `<button type="button" class="launcher-signal-act" data-signal="${index}" ${signal.action.busy ? "disabled" : ""}>${esc(signal.action.label)}</button>` : "";
+      // Die Farbe kommt über eine Klasse: Inline-Stile im Markup lässt die Content-Security-Policy nicht zu.
+      return `<article class="launcher-signal tone-${esc(signal.tone)}">${main}${act}</article>`;
+    }).join("");
+    const rest = quiet.map((project) => `<button type="button" class="launcher-quiet" data-launch="${esc(project.id)}" aria-haspopup="menu" title="${esc(project.name)}" aria-label="${esc(project.name)}">${icon(project, titleParts(project).title, "")}</button>`).join("");
+    const note = quiet.length ? `<p class="launcher-quiet-note">${quiet.length === 1 ? "1 Projekt ist ruhig" : `${quiet.length} Projekte sind ruhig`}</p>` : "";
+    return `<div class="launcher-signals">${cards}${rest}</div>${note}`;
+  }
+
+  function layoutSignals() {
+    const cards = [...atlas.querySelectorAll(".launcher-signal")];
+    const quiet = [...atlas.querySelectorAll(".launcher-quiet")];
+    atlas.style.removeProperty("--ls");
+    if (!wide.matches) {
+      atlas.classList.remove("placed");
+      atlas.style.height = "";
+      drawOrbits([]);
+      for (const node of [...cards, ...quiet]) { node.style.left = ""; node.style.top = ""; }
+      return;
+    }
+    atlas.classList.add("placed");
+    const right = innerWidth - L.right;
+    const height = innerHeight - L.top - L.bottom;
+    const atlasTop = atlas.getBoundingClientRect().top + root.scrollTop;
+    const paths = [];
+    let radius = planet.r + BASE.margin;
+    let bottom = 0;
+    const perRing = Math.max(1, Math.floor((height + CARD.gap) / (CARD.height + CARD.gap)));
+    for (let start = 0; start < cards.length; start += perRing) {
+      const ring = cards.slice(start, start + perRing);
+      let y = L.top + Math.max(0, (height - ring.length * (CARD.height + CARD.gap) + CARD.gap) / 2);
+      const path = { radius: radius - 15, nodes: [] };
+      for (const node of ring) {
+        const middle = y + CARD.height / 2;
+        node.style.left = `${arcX(radius, middle).toFixed(1)}px`;
+        node.style.top = `${(y - atlasTop).toFixed(1)}px`;
+        path.nodes.push({ x: arcX(path.radius, middle), y: middle, tone: getComputedStyle(node).getPropertyValue("--tone").trim() });
+        y += CARD.height + CARD.gap;
+      }
+      paths.push(path);
+      bottom = Math.max(bottom, y - CARD.gap);
+      radius += CARD.width + CARD.ring;
+    }
+    // Ruhige Projekte: so viele Bahnen, wie rechts noch Platz ist.
+    const perQuiet = Math.max(1, Math.floor(height / QUIET.step));
+    let placed = 0;
+    while (placed < quiet.length && planet.cx + radius + QUIET.size <= right) {
+      const ring = quiet.slice(placed, placed + perQuiet);
+      let y = L.top + (height - ring.length * QUIET.step) / 2 + (QUIET.step - QUIET.size) / 2;
+      paths.push({ radius: radius + QUIET.size / 2, nodes: [] });
+      for (const node of ring) {
+        node.hidden = false;
+        node.style.left = `${arcX(radius, y + QUIET.size / 2).toFixed(1)}px`;
+        node.style.top = `${(y - atlasTop).toFixed(1)}px`;
+        y += QUIET.step;
+      }
+      placed += ring.length;
+      radius += QUIET.ring;
+    }
+    for (const node of quiet.slice(placed)) node.hidden = true;
+    atlas.style.height = `${Math.max(0, Math.round(bottom + L.bottom - atlasTop))}px`;
+    drawOrbits(bottom + L.bottom <= innerHeight ? paths : []);
+  }
+
   // Feine Umlaufbahnen hinter den Gruppen: ein Kreis je Bahn um den Planeten, ein Punkt je Gruppe.
   // Die Elemente bleiben bestehen, damit Radius und Lage beim Filtern weich wechseln (CSS).
   const SVG = "http://www.w3.org/2000/svg";
@@ -309,7 +398,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     pool(orbitNodes, "launcher-node", nodes.length).forEach((circle, index) => {
       circle.setAttribute("cx", nodes[index].x.toFixed(1));
       circle.setAttribute("cy", nodes[index].y.toFixed(1));
-      circle.style.setProperty("--tone", nodes[index].tone || "#8a5cff");
+      circle.style.setProperty("--tone", nodes[index].tone || "#ffffff");
     });
   }
 
@@ -384,10 +473,12 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
   function arrive() {
     if (calm.matches) return;
     root.classList.remove("arriving");
+    canvas.classList.remove("arriving");
     void root.offsetWidth;
     root.classList.add("arriving");
+    canvas.classList.add("arriving");
     clearTimeout(arriving);
-    arriving = setTimeout(() => root.classList.remove("arriving"), 2800);
+    arriving = setTimeout(() => { root.classList.remove("arriving"); canvas.classList.remove("arriving"); }, 2800);
   }
 
   // Zeiger: der Himmel verschiebt sich leicht, die Fäden weichen aus, das Projekt darunter bekommt ein Glanzlicht.
@@ -428,7 +519,16 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const visible = all.filter((project) => matches(project, words));
     firstId = words.length ? visible[0]?.id ?? null : null;
     let html;
-    if (!all.length) html = '<p class="launcher-empty">Noch keine Projekte im Workspace.</p>';
+    if (title.textContent !== heading()) title.textContent = heading();
+    const signalList = signals?.() || null;
+    if (signalList) {
+      const ids = new Set(visible.map((project) => project.id));
+      const shown = signalList.filter((signal) => signal.project ? ids.has(signal.project.id) : !words.length);
+      const involved = new Set(signalList.filter((signal) => signal.project).map((signal) => signal.project.id));
+      html = shown.length ? signalsMarkup(shown, words, words.length ? [] : everything().filter((project) => !involved.has(project.id)))
+        : `<p class="launcher-empty">${words.length ? `Nichts gefunden für „${esc(input.value.trim())}“.` : "Alles ruhig. Gerade braucht dich nichts."}</p>`;
+    }
+    else if (!all.length) html = `<p class="launcher-empty">${total() ? "Hier ist gerade nichts." : "Noch keine Projekte im Workspace."}</p>`;
     else if (!visible.length) html = `<p class="launcher-empty">Nichts gefunden für „${esc(input.value.trim())}“.</p>`;
     else {
       const groups = groupsFor(visible);
@@ -461,7 +561,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const dirty = all.filter((project) => project.git?.changedFiles).length;
     const ahead = all.filter((project) => project.git?.ahead).length;
     const part = (kind, value, label) => value ? `<span class="${kind}"><i></i><b>${value}</b> ${label}</span>` : "";
-    const html = `<span>${all.length} Projekte</span>${part("run", running, running === 1 ? "läuft" : "laufen")}${part("dirty", dirty, "mit Änderungen")}${part("ahead", ahead, "ungepusht")}`;
+    const html = `<span>${all.length === total() ? `${all.length} Projekte` : `${all.length} von ${total()} Projekten`}</span>${part("run", running, running === 1 ? "läuft" : "laufen")}${part("dirty", dirty, "mit Änderungen")}${part("ahead", ahead, "ungepusht")}`;
     if (status.innerHTML !== html) status.innerHTML = html;
     // Laufende Projekte bringen mehr Licht in die Fäden.
     scene?.energy(running / 3);
@@ -603,7 +703,7 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     const gap = 16;
     const margin = 14;
     const rect = (menuAnchor.querySelector(".launcher-icon") || menuAnchor).getBoundingClientRect();
-    const itemRect = menuAnchor.getBoundingClientRect();
+    const itemRect = (menuAnchor.closest(".launcher-signal") || menuAnchor).getBoundingClientRect();
     const width = pop.offsetWidth;
     const height = pop.offsetHeight;
     let side = "right";
@@ -749,22 +849,23 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
 
   let resizeFrame = 0;
   addEventListener("resize", () => {
-    if (!active || resizeFrame) return;
+    if (resizeFrame) return;
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
-      closeMenu({ restoreFocus: false });
       measure();
       scene?.resize();
+      if (!active) return;
+      closeMenu({ restoreFocus: false });
       layout();
     });
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) scene?.stop();
-    else if (active) scene?.start();
+    else scene?.start();
   });
   calm.addEventListener?.("change", () => {
     scene?.setCalm(calm.matches);
-    if (active) scene?.start();
+    scene?.start();
   });
 
   // ───── Tastatur in der Übersicht ─────
@@ -795,6 +896,8 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
   }
 
   atlas.addEventListener("click", (event) => {
+    const signal = event.target.closest("[data-signal]");
+    if (signal) { signalActs.get(signal.dataset.signal)?.(); return; }
     const target = event.target.closest("[data-launch]");
     if (!target || target.classList.contains("launcher-ghost")) return;
     if (event.altKey) { const project = findProject(target.dataset.launch); if (project) details(project); return; }
@@ -839,8 +942,6 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     if (event.key === "/") { event.preventDefault(); input.focus(); return; }
     if (event.key.length === 1 && /\S/.test(event.key)) input.focus();
   });
-  document.querySelector("#launcher-close").addEventListener("click", onClose);
-
   return {
     open() {
       clearTimeout(leaving);
@@ -852,21 +953,23 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
       lastHtml = "";
       entrance = true;
       measure();
-      scene?.start({ intro: true });
+      // Das Licht geht nur beim ersten Öffnen auf; beim Zurückkehren von einem anderen Ort steht der Himmel schon.
+      scene?.start({ intro: !opened });
+      opened = true;
       arrive();
       render();
       input.focus({ preventScroll: true });
     },
-    // Die Startrampe blendet aus und gibt die Werkbank darunter frei.
+    // Die Bahnen blenden aus und geben Liste, Karten oder die Git-Zentrale frei.
     close() {
       if (!active) return;
       active = false;
       closeMenu({ restoreFocus: false });
       const finish = () => {
-        scene?.stop();
         root.hidden = true;
         root.inert = false;
         root.classList.remove("leaving", "arriving");
+        canvas.classList.remove("arriving");
         document.body.classList.remove("launcher-open");
       };
       clearTimeout(leaving);
@@ -878,6 +981,17 @@ export function createLauncher({ projects, categoryGroups, action, model, onMenu
     },
     render,
     refreshMenu,
+    // Ort des Himmels: "orbit" für die Bahnen, "read" für Liste und Git-Übersicht (Planet steht, Licht zurückgenommen),
+    // "work" hinter Glasflächen und "desk" im Repository (Planet links). covered: ein anderer Ort liegt über den Bahnen.
+    place(name, covered = false) {
+      scene?.place(name);
+      document.documentElement.dataset.place = name;
+      if (covered) closeMenu({ restoreFocus: false });
+      if (active) root.inert = covered;
+    },
+    // Dasselbe Symbol wie auf den Bahnen, für Liste, Karten und (groß) die Projekt-Station.
+    naming: titleParts,
+    icon: (project, size = " big") => icon(project, titleParts(project).title, state(project)[0], size),
     get isOpen() { return active; },
     get menuProjectId() { return menuProjectId; }
   };

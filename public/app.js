@@ -1,6 +1,7 @@
 import { createGitWorkspace } from "./git-workspace.js";
 import { createPalette } from "./palette.js";
-import { createLauncher } from "./launcher.js";
+import { createLauncher, categoryTones } from "./launcher.js";
+import { planetGeometry } from "./launcher-scene.js";
 
 const storedFavorites = JSON.parse(localStorage.getItem("devhub_favorites") || "[]");
 const storedRecent = JSON.parse(localStorage.getItem("devhub_recent") || "[]");
@@ -19,9 +20,8 @@ const state = {
   gitFilter: localStorage.getItem("devhub_git_filter") || "all",
   activeGitProjectId: localStorage.getItem("devhub_git_project") || null,
   sort: localStorage.getItem("devhub_sort") || "smart",
-  view: localStorage.getItem("devhub_view") === "grid" ? "grid" : "list",
-  // Die Startrampe liegt über Liste oder Karten; beim Schließen kommt die zuletzt gewählte Ansicht zurück.
-  launcher: localStorage.getItem("devhub_launcher") === "1",
+  // Projekte stehen auf Bahnen um den Planeten, solange nicht die Liste gewählt ist.
+  launcher: localStorage.getItem("devhub_launcher") !== "0",
   group: localStorage.getItem("devhub_group") === "category" ? "category" : "none",
   favorites: new Set(Array.isArray(storedFavorites) ? storedFavorites : []),
   recent: Array.isArray(storedRecent) ? storedRecent : [],
@@ -61,25 +61,6 @@ document.querySelector("#palette-shortcut").textContent = isMac ? "⌘K" : "Strg
 document.querySelector("#palette-editor-key").textContent = isMac ? "⌘" : "Strg";
 document.querySelector("#palette-browser-key").textContent = isMac ? "⌥" : "Alt";
 
-document.querySelector("#local-address").textContent = location.host;
-
-// Darstellung: System, Hell oder Dunkel. Das Thema selbst setzt theme.js vor dem ersten Zeichnen.
-const themeLabels = { system: ["circle-half-stroke", "Darstellung: wie das System"], light: ["sun", "Darstellung: hell"], dark: ["moon", "Darstellung: dunkel"] };
-function renderThemeToggle() {
-  const choice = window.devhubTheme?.get() || "system";
-  const [icon, label] = themeLabels[choice] || themeLabels.system;
-  const button = document.querySelector("#theme-toggle");
-  button.innerHTML = `<i class="fa-solid fa-${icon}" aria-hidden="true"></i>`;
-  button.title = `${label} · klicken zum Wechseln`;
-  button.setAttribute("aria-label", `${label}. Klicken zum Wechseln.`);
-}
-function setTheme(choice) { window.devhubTheme?.set(choice); renderThemeToggle(); }
-document.querySelector("#theme-toggle").addEventListener("click", () => {
-  const order = ["system", "light", "dark"];
-  setTheme(order[(order.indexOf(window.devhubTheme?.get() || "system") + 1) % order.length]);
-});
-renderThemeToggle();
-
 // Dichte der Liste
 function applyDensity(compact) {
   document.body.classList.toggle("wb-compact", compact);
@@ -95,12 +76,6 @@ document.querySelector("#density-toggle").addEventListener("click", () => {
 });
 
 const statusLabels = { stopped: "bereit", starting: "startet", running: "läuft", stopping: "stoppt", error: "Fehler" };
-const techPresentation = {
-  "Laravel": ["L", "tech-laravel"], "WordPress": ["W", "tech-wordpress"], "Symfony": ["S", "tech-symfony"],
-  "Next.js": ["N", "tech-next"], "React": ["R", "tech-react"], "Vue": ["V", "tech-vue"], "Svelte": ["S", "tech-svelte"],
-  "PHP": ["P", "tech-php"], "HTML": ["H", "tech-html"], "Node.js": ["N", "tech-node"], "Python": ["Py", "tech-python"],
-  "WoW Addon": ["W", "tech-addon"], "Docker": ["D", "tech-docker"], "Projektordner": ["·", "tech-folder"]
-};
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]);
@@ -228,10 +203,6 @@ function setWorkspaceRoot(root) {
   elements.rootPath.textContent = root;
   elements.workspaceSettings.title = `Workspace wechseln · ${root}`;
   elements.workspaceInput.value = root;
-}
-
-function techClass(project) {
-  return techPresentation[project.technologies[0]] || [project.technologies[0]?.slice(0, 2) || "·", "tech-folder"];
 }
 
 function runningBrowserUrl(project) {
@@ -398,7 +369,7 @@ function rowAction(project) {
   return `<button type="button" class="wb-btn" data-project-action="folder" data-project-id="${project.id}"><i class="fa-regular fa-folder-open" aria-hidden="true"></i>Ordner</button>`;
 }
 
-// Gemeinsame Bausteine für Listenzeile und Kachel, damit beide Ansichten dasselbe zeigen und dieselbe Hauptaktion haben.
+// Bausteine einer Listenzeile: Zustand, Git, Adresse, Zeit und die eine Hauptaktion.
 function projectBits(project) {
   const launcher = activeLauncher(project);
   const installing = activeInstaller(project);
@@ -419,39 +390,46 @@ function projectBits(project) {
   const commit = last ? `<span class="wb-commit-line" title="${escapeHtml(last.subject)} · ${escapeHtml(last.hash)} · ${escapeHtml(shortAgo(last.date))}">${escapeHtml(last.subject)}</span>` : "";
   const when = `<span class="wb-when" title="${escapeHtml(dateTime(project.modifiedAt))}">${shortAgo(project.modifiedAt)}</span>`;
   const favorite = state.favorites.has(project.id) ? ' <i class="fa-solid fa-star wb-fav" aria-label="Favorit"></i>' : "";
-  const sub = `${domainLink(project)}<span>${escapeHtml(project.relativePath)}</span>${live}`;
-  return { status, statusTitle, gitHtml, commit, when, favorite, sub, action: rowAction(project) };
+  return { status, statusTitle, gitHtml, commit, when, favorite, live, domain: domainLink(project), action: rowAction(project) };
 }
 
-// Die Auswahl setzt renderPanel nachträglich, damit Zeilen und Kacheln beim Wechseln nicht neu entstehen und den Fokus behalten.
+// Die Liste setzt alle Projekte auf eine einzige Bahn: jede Zeile beginnt dort, wo die Bahn auf ihrer Höhe verläuft
+// (layoutList). Das gewählte Projekt klappt in der Zeile auf und zeigt seine Aktionen; die Station öffnet der Knopf
+// darin oder ein Doppelklick.
 function projectRow(project) {
   const bits = projectBits(project);
-  return `<article class="wb-row ${bits.status}" data-project="${project.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${escapeHtml(project.name)}">
-    <span class="wb-status ${bits.status}" title="${bits.statusTitle}"></span>
-    <span class="wb-row-name"><strong>${escapeHtml(project.name)}${bits.favorite}</strong><small>${bits.sub}</small></span>
-    <span class="wb-git-cell">${bits.gitHtml}${bits.commit}</span>${bits.when}
-    <span class="wb-row-act">${bits.action}</span>
+  const focus = project.id === state.listFocus;
+  const naming = launcher.naming(project);
+  const tool = (name, label) => state.capabilities?.[name]?.available ? `<button type="button" class="wb-btn" data-project-action="${name}" data-project-id="${project.id}">${label}</button>` : "";
+  const actions = focus ? `<span class="wb-row-act">${bits.action}
+      <button type="button" class="wb-btn" data-open-details="${project.id}">Station</button>${tool("editor", "Editor")}${tool("terminal", "Terminal")}
+      ${project.git ? `<button type="button" class="wb-btn" data-open-git-workspace="${project.id}">Git</button>` : ""}
+      ${bits.action.includes('data-project-action="folder"') ? "" : `<button type="button" class="wb-btn ghost" data-project-action="folder" data-project-id="${project.id}">Ordner</button>`}</span>` : "";
+  // Das gewählte Projekt hängt mit einem Knoten an der Bahn, wie ein Repository an der Leine.
+  const node = focus ? '<i class="wb-row-node" aria-hidden="true"></i>' : "";
+  return `<article class="wb-row ${focus ? "focus" : ""} ${bits.status}" data-project="${project.id}" tabindex="0" role="button" aria-pressed="${focus}" aria-label="${escapeHtml(project.name)}" title="${bits.statusTitle}">
+    ${launcher.icon(project, focus ? " big" : "")}
+    <span class="wb-row-name"><strong>${escapeHtml(naming.title)}${bits.favorite}</strong><small>${escapeHtml(naming.sub || project.relativePath)}</small></span>
+    <span class="wb-git-cell">${bits.gitHtml}${focus ? bits.commit : ""}</span>
+    <span class="wb-row-live">${bits.domain}${bits.live}</span>${bits.when}${actions}${node}
   </article>`;
 }
 
-function projectTile(project) {
-  const bits = projectBits(project);
-  const [symbol, techTone] = techClass(project);
-  const mark = project.thumbnailUrl
-    ? `<img class="wb-tile-mark" src="${escapeHtml(project.thumbnailUrl)}" alt="">`
-    : `<span class="wb-tile-mark" aria-hidden="true">${escapeHtml(symbol)}</span>`;
-  return `<article class="wb-tile ${bits.status} ${techTone}" data-project="${project.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${escapeHtml(project.name)}">
-    <header class="wb-tile-head">${mark}<span class="wb-status ${bits.status}" title="${bits.statusTitle}"></span></header>
-    <h3 class="wb-tile-name">${escapeHtml(project.name)}${bits.favorite}</h3>
-    <p class="wb-tile-sub">${bits.sub}</p>
-    <footer class="wb-tile-foot"><div class="wb-tile-meta">${bits.gitHtml}${bits.when}</div><div class="wb-tile-act">${bits.action}</div></footer>
-  </article>`;
+// Knoten auf der Bahn: nach „Zuletzt bearbeitet“ sortiert teilt die Zeit die Liste.
+function listMark(project) {
+  const date = new Date(project.modifiedAt), now = new Date();
+  const day = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((day(now) - day(date)) / 86_400_000);
+  if (days <= 0) return "Heute";
+  if (days < 7) return "Diese Woche";
+  if (date.getFullYear() === now.getFullYear()) return date.toLocaleDateString("de-DE", { month: "long" });
+  return String(date.getFullYear());
 }
 
 function rememberLogLine(launcherId, entry) {
   const tail = state.logTails.get(launcherId) || [];
   tail.push(entry);
-  if (tail.length > 4) tail.splice(0, tail.length - 4);
+  if (tail.length > LOG_TAIL) tail.splice(0, tail.length - LOG_TAIL);
   state.logTails.set(launcherId, tail);
   const project = findLauncher(launcherId)?.project;
   if (project && project.id === state.selectedProjectId) schedulePanelRender();
@@ -461,7 +439,7 @@ function rememberLogLine(launcherId, entry) {
 let panelFrame = 0;
 function schedulePanelRender() {
   if (panelFrame) return;
-  panelFrame = requestAnimationFrame(() => { panelFrame = 0; renderPanel(getVisibleProjects()); });
+  panelFrame = requestAnimationFrame(() => { panelFrame = 0; renderPanel(); });
 }
 
 // Für Starter, die schon vor dem Öffnen der Seite liefen, holt DevHub die letzten Zeilen einmal nach.
@@ -472,7 +450,7 @@ async function loadMissingLogTails(projectId = state.selectedProjectId) {
     state.logTails.set(launcher.id, []);
     try {
       const data = await api(`/api/launchers/${launcher.id}/logs`);
-      state.logTails.set(launcher.id, data.logs.slice(-4));
+      state.logTails.set(launcher.id, data.logs.slice(-LOG_TAIL));
       schedulePanelRender();
       notifyLauncherMenu(project.id);
     } catch { /* der nächste Live-Eintrag füllt die Vorschau */ }
@@ -493,7 +471,7 @@ function runBox(launcher) {
       <span class="wb-runbox-tools">${failed ? "" : tool("restart", "fa-rotate-right", "Neu starten") + tool("stop", "fa-stop", "Stoppen")}<button type="button" class="wb-btn icon ghost" data-log="${launcher.id}" aria-label="Ganzes Log" title="Ganzes Log"><i class="fa-solid fa-scroll" aria-hidden="true"></i></button></span></div>
     ${launcher.runtime.message && failed ? `<p class="wb-runbox-error">${escapeHtml(launcher.runtime.message)}</p>` : ""}
     ${launcherParts(launcher)}
-    ${failed ? log : `<details class="wb-runbox-output" data-key="out:${launcher.id}"><summary>Ausgabe</summary>${log}</details>`}
+    ${failed ? log : `<details class="wb-runbox-output" data-key="out:${launcher.id}" open><summary>Ausgabe</summary>${log}</details>`}
     ${url && status === "running" ? `<div class="wb-runbox-actions"><a class="wb-btn run" href="${escapeHtml(url)}" data-open-id="${launcher.projectId}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>${escapeHtml(displayUrl(url))}</a></div>` : ""}
     ${failed ? `<div class="wb-runbox-actions"><button type="button" class="wb-btn primary" data-launcher-action="start" data-id="${launcher.id}"><i class="fa-solid fa-play" aria-hidden="true"></i>Erneut starten</button></div>` : ""}
   </div>`;
@@ -655,32 +633,40 @@ function projectPanelHtml(project) {
 
   blocks.push(panelBlock("Git", gitLine(project)));
   blocks.push(`<p class="wb-facts"><span>${escapeHtml(project.technologies.join(" · "))}</span><span>${project.fileCount.toLocaleString("de-DE")} Dateien · zuletzt geändert ${escapeHtml(dateTime(project.modifiedAt))}</span></p>`);
-  return `<header class="wb-panel-head">
-      <div><h2>${escapeHtml(project.name)}</h2><code>${escapeHtml(projectPath(project))}</code></div>
-      <button type="button" class="wb-btn icon ghost ${favorite ? "on" : ""}" data-favorite="${project.id}" aria-pressed="${favorite}" aria-label="${favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}" title="${favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}">${favoriteIcon(favorite)}</button>
-      <button type="button" class="wb-btn icon ghost" data-close-panel aria-label="Details schließen" title="Details schließen"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-    </header>
-    ${project.descriptionAuto || !project.description ? "" : `<p class="wb-panel-desc">${escapeHtml(project.description)}</p>`}
-    ${blocks.join("")}`;
+  const presentation = projectState(project);
+  const chipTone = { running: "run", error: "error", conflict: "error", changes: "dirty", ahead: "ahead", behind: "ahead" }[presentation.kind] || "quiet";
+  const chips = [`<span class="lm-chip ${chipTone}"><i class="lm-chip-dot"></i>${escapeHtml(presentation.label)}</span>`,
+    project.git ? `<span class="lm-chip"><i class="fa-solid fa-code-branch" aria-hidden="true"></i>${escapeHtml(project.git.branch || "detached")}</span>` : "",
+    `<span class="lm-chip quiet"><i class="fa-regular fa-clock" aria-hidden="true"></i>${escapeHtml(shortAgo(project.modifiedAt))}</span>`].join("");
+  const [head, ...rest] = blocks;
+  // Wie auf den Bahnen: der Name groß, der Zusatz hinter dem Gedankenstrich darunter.
+  const naming = launcher.naming(project);
+  const description = project.descriptionAuto || !project.description ? (naming.title === project.name ? "" : naming.sub) : project.description;
+  return `<div class="st-hero">
+      <div class="st-bar">
+        <button type="button" class="st-back" data-close-panel title="Zurück zur Übersicht"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Zurück<kbd>esc</kbd></button>
+        <button type="button" class="wb-btn icon ghost ${favorite ? "on" : ""}" data-favorite="${project.id}" aria-pressed="${favorite}" aria-label="${favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}" title="${favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}">${favoriteIcon(favorite)}</button>
+      </div>
+      ${launcher.icon(project)}
+      <header class="wb-panel-head"><div><h2>${escapeHtml(naming.title)}</h2><code>${escapeHtml(projectPath(project))}</code></div></header>
+      ${description ? `<p class="wb-panel-desc">${escapeHtml(description)}</p>` : ""}
+      <div class="lm-chips">${chips}</div>
+      ${head}
+      ${rest.at(-1)}
+    </div>
+    <div class="st-cols">${rest.slice(0, -1).join("")}</div>`;
 }
 
-const widePanel = matchMedia("(min-width: 1180px)");
-
-// Auf breiten Bildschirmen steht der Detailbereich in der Liste dauerhaft neben den Zeilen,
-// sonst erscheint er erst nach einer Auswahl als Ebene.
-function renderPanel(visibleProjects) {
-  let project = state.projects.find((item) => item.id === state.selectedProjectId);
-  const autoPanel = widePanel.matches && !state.panelDismissed;
-  if (!project && autoPanel && visibleProjects.length) project = visibleProjects[0];
-  const show = state.page === "projects" && Boolean(project) && (state.panelOpen || autoPanel);
+// Die Projekt-Station: ein eigener Ort über der Übersicht, mit allem, was ein Projekt zeigt und kann.
+function renderPanel() {
+  const project = state.projects.find((item) => item.id === state.selectedProjectId);
+  const show = state.panelOpen && Boolean(project);
   elements.panel.hidden = !show;
-  document.querySelector(".app-shell").classList.toggle("with-panel", show);
-  document.body.classList.toggle("wb-panel-overlay", show && !widePanel.matches);
+  document.body.classList.toggle("station-open", show);
   if (!show) {
     elements.grid.querySelectorAll("[data-project].selected").forEach((row) => { row.classList.remove("selected"); row.setAttribute("aria-pressed", "false"); });
     return;
   }
-  if (project.id !== state.selectedProjectId) state.selectedProjectId = project.id;
   const html = projectPanelHtml(project);
   if (elements.panel.__devhubHtml !== html) {
     const scroll = elements.panel.scrollTop;
@@ -699,7 +685,6 @@ function renderPanel(visibleProjects) {
     row.setAttribute("aria-pressed", String(selected));
   });
 }
-widePanel.addEventListener("change", () => render(false));
 
 function renderRemote() {
   const github = state.github;
@@ -725,24 +710,14 @@ function renderWorkspaceNavigation() {
   elements.gitPage.hidden = !gitActive;
   document.querySelector("#sidebar-git-repositories").hidden = !gitActive;
   document.querySelectorAll("[data-page]").forEach((button) => {
-    const active = button.dataset.page === "git" ? gitActive : !gitActive && (!button.dataset.filter || button.dataset.filter === "all" || button.dataset.filter === state.filter);
+    const active = button.dataset.page === "git" ? gitActive : !gitActive && button.dataset.filter === state.filter;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
-  const pageTitle = gitActive ? "Git-Zentrale" : "Projekte";
   const searchLabel = gitActive ? "Repositories durchsuchen" : "Projekte durchsuchen";
-  document.querySelector("#workspace-page-title").textContent = pageTitle;
-  const count = document.querySelector("#workspace-page-count");
-  count.textContent = gitActive ? state.projects.filter(project => project.git).length : state.projects.length;
-  count.setAttribute("aria-label", gitActive ? "Anzahl Repositories" : "Anzahl Projekte");
   document.querySelector("#workspace-search-label").textContent = searchLabel;
   elements.search.placeholder = `${searchLabel} …`;
-  document.querySelector("#workspace-primary-label").textContent = gitActive ? "Repository hinzufügen" : "Workspace auswählen";
-  document.querySelector("#workspace-primary-icon").className = gitActive ? "fa-solid fa-plus" : "fa-regular fa-folder-open";
-  const primary = document.querySelector("#workspace-primary-action");
-  primary.hidden = !gitActive;
-  if (!gitActive) primary.disabled = false;
-  elements.svc.hidden = gitActive;
+  document.querySelector("#workspace-primary-action").hidden = !gitActive;
 }
 
 function loadActiveGitSurface(force = false) {
@@ -756,6 +731,7 @@ function setWorkspacePage(page, projectId = null) {
     localStorage.setItem("devhub_git_project", projectId);
   }
   state.page = nextPage;
+  state.panelOpen = false;
   elements.search.value = nextPage === "git" ? state.gitQuery : state.query;
   history.replaceState(null, "", nextPage === "git" ? "#git" : location.pathname + location.search);
   render(false);
@@ -784,9 +760,12 @@ function openProjectDetails(projectId, { focusRow = false } = {}) {
 }
 
 function closeProjectPanel() {
+  const id = state.selectedProjectId;
   state.panelOpen = false;
   state.panelDismissed = true;
   render();
+  // Der Fokus kehrt zum Projekt zurück, von dem aus die Station geöffnet wurde.
+  (document.querySelector(`#launcher:not([hidden]) [data-launch="${CSS.escape(id || "")}"]`) || elements.grid.querySelector(`[data-project="${CSS.escape(id || "")}"]`))?.focus({ preventScroll: true });
 }
 
 function renderStats() {
@@ -937,25 +916,32 @@ function projectGroups(projects) {
     .sort((a, b) => Number(a.key === UNCATEGORIZED_GROUP) - Number(b.key === UNCATEGORIZED_GROUP) || a.label.localeCompare(b.label, "de"));
 }
 
-function groupHeading(group) {
+// Die Gruppe trägt dieselbe farbige Pille wie auf den Bahnen.
+function groupHeading(group, tone) {
   const filterable = group.key !== UNCATEGORIZED_GROUP;
   const title = filterable ? `Nur „${group.label}“ anzeigen` : "Projekte direkt im Workspace";
-  return `<div class="group-heading" ${filterable ? `data-group-filter="${escapeHtml(group.key)}"` : ""} title="${escapeHtml(title)}" role="${filterable ? "button" : "presentation"}" ${filterable ? 'tabindex="0"' : ""}>
-    <span class="group-heading-label">${escapeHtml(group.label)}</span>
-    <span class="group-heading-count">${group.items.length}</span>
+  return `<div class="group-heading tone-${tone}" ${filterable ? `data-group-filter="${escapeHtml(group.key)}"` : ""} title="${escapeHtml(title)}" role="${filterable ? "button" : "presentation"}" ${filterable ? 'tabindex="0"' : ""}>
+    <span class="launcher-label"><span>${escapeHtml(group.label)}</span><small>${group.items.length}</small></span>
   </div>`;
 }
 
 function gridEntries(projects) {
-  const list = state.view === "list";
-  const renderer = list ? projectRow : projectTile;
-  const head = list && projects.length ? [{ key: "head", html: '<div class="wb-row-head" aria-hidden="true"><span></span><span>Projekt</span><span>Git · letzter Commit</span><span>Geändert</span><span>Aktion</span></div>' }] : [];
-  if (state.group !== "category") return [...head, ...projects.map((project) => ({ key: `project:${project.id}`, html: renderer(project) }))];
-  const entries = [...head];
-  for (const group of projectGroups(projects)) {
-    entries.push({ key: `group:${group.key}`, html: groupHeading(group) });
-    for (const project of group.items) entries.push({ key: `project:${project.id}`, html: renderer(project) });
+  const entries = [];
+  if (state.group !== "category") {
+    const marks = state.sort === "modified";
+    let last = null;
+    for (const project of projects) {
+      const mark = marks ? listMark(project) : null;
+      if (mark && mark !== last) entries.push({ key: `mark:${mark}`, html: `<div class="list-mark"><i></i><span>${escapeHtml(mark)}</span></div>` });
+      last = mark;
+      entries.push({ key: `project:${project.id}`, html: projectRow(project) });
+    }
+    return entries;
   }
+  projectGroups(projects).forEach((group, index) => {
+    entries.push({ key: `group:${group.key}`, html: groupHeading(group, categoryTones[index % categoryTones.length]) });
+    for (const project of group.items) entries.push({ key: `project:${project.id}`, html: projectRow(project) });
+  });
   return entries;
 }
 
@@ -996,6 +982,56 @@ function syncProjectGrid(projects) {
   }
 }
 
+// Die Suche wandert in der Liste auf den Planeten und sonst zurück in die Kopfzeile.
+const searchLabel = document.querySelector("#search").closest(".global-search");
+const searchHome = searchLabel.nextElementSibling;
+const listSlot = document.querySelector("#list-search-slot");
+function placeSearch(list) {
+  if (list === (searchLabel.parentElement === listSlot)) return;
+  const focused = document.activeElement === searchLabel.querySelector("input");
+  if (list) listSlot.append(searchLabel); else searchHome.before(searchLabel);
+  if (focused) searchLabel.querySelector("input").focus({ preventScroll: true });
+}
+
+// Setzt jede Zeile der Liste an die Bahn: --x ist die Stelle, an der die Bahn auf Höhe der Zeile verläuft.
+// Beim Scrollen wandern die Zeilen an der Bahn entlang. In schmalen Fenstern steht die Liste gerade.
+const listScroller = document.querySelector("#project-split");
+const listOrbit = document.querySelector(".list-orbit");
+let listFrame = 0;
+function layoutList() {
+  listFrame = 0;
+  if (!document.body.classList.contains("list-open")) return;
+  const wide = innerWidth >= 1181;
+  const { cx, cy, r } = planetGeometry();
+  const arc = (radius, y) => Math.abs(y - cy) < radius ? cx + Math.sqrt(radius * radius - (y - cy) * (y - cy)) : 0;
+  const reach = (radius, top, bottom) => Math.max(arc(radius, top), arc(radius, bottom), top < cy && bottom > cy ? cx + radius : 0);
+  const nodes = [...elements.grid.parentElement.children].filter((node) => node !== elements.grid && !node.hidden).concat([...elements.grid.children]);
+  const rects = nodes.map((node) => node.getBoundingClientRect());
+  nodes.forEach((node, index) => {
+    // Der Knoten eines Zeitabschnitts sitzt auf der Bahn, auf Höhe der Zeile darunter.
+    const mark = node.classList.contains("list-mark");
+    if (mark) { rects[index] = { top: rects[index].top + 24, bottom: rects[index].top + 24 }; }
+    const radius = mark ? r + 50 : r + 72;
+    const x = wide ? Math.max(24, Math.round(reach(radius, rects[index].top, rects[index].bottom))) : 0;
+    node.style.setProperty("--x", `${x}px`);
+    // --o: Abstand von der Zeile zurück zur Bahn, für Knoten und Leine des gewählten Projekts.
+    if (node.classList.contains("focus")) node.style.setProperty("--o", `${Math.max(0, x - Math.round(arc(r + 50, (rects[index].top + rects[index].bottom) / 2)))}px`);
+  });
+  const orbit = r + 50;
+  Object.assign(listOrbit.style, { left: `${cx - orbit}px`, top: `${cy - orbit}px`, width: `${orbit * 2}px`, height: `${orbit * 2}px` });
+}
+const queueListLayout = () => { if (!listFrame) listFrame = requestAnimationFrame(layoutList); };
+listScroller.addEventListener("scroll", queueListLayout, { passive: true });
+addEventListener("resize", queueListLayout);
+
+function focusListRow(projectId) {
+  if (state.listFocus !== projectId) { state.listFocus = projectId; render(false); }
+  const row = elements.grid.querySelector(`[data-project="${CSS.escape(projectId)}"]`);
+  row?.scrollIntoView({ block: "nearest" });
+  row?.focus({ preventScroll: true });
+  queueListLayout();
+}
+
 function render(preserveFocus = true) {
   const activeElement = document.activeElement;
   const focusKey = preserveFocus ? activeElement?.dataset?.focusKey : null;
@@ -1013,8 +1049,11 @@ function render(preserveFocus = true) {
   elements.resultTotal.textContent = state.projects.length;
   elements.resultCount.closest(".result-label").hidden = !filtered;
   elements.resetFilters.hidden = !filtered;
-  elements.grid.classList.toggle("wb-rows", state.view === "list");
-  elements.grid.classList.toggle("wb-tiles", state.view !== "list");
+  const list = !state.launcher && state.page === "projects";
+  if (list && !projects.some((project) => project.id === state.listFocus)) state.listFocus = projects[0]?.id ?? null;
+  document.body.classList.toggle("list-open", list);
+  placeSearch(list);
+  document.querySelectorAll("#list-sorts [data-sort]").forEach((button) => { const active = button.dataset.sort === state.sort; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
   elements.grid.classList.toggle("grouped", state.group === "category");
   elements.groupToggle.classList.toggle("active", state.group === "category");
   elements.groupToggle.setAttribute("aria-pressed", String(state.group === "category"));
@@ -1028,13 +1067,17 @@ function render(preserveFocus = true) {
   renderStats();
   renderFilterSelects();
   renderServices();
-  renderPanel(projects);
+  renderPanel();
   renderRemote();
   renderGitPage();
   renderWorkspaceNavigation();
-  document.querySelectorAll("[data-view]").forEach((button) => { const active = state.launcher ? button.dataset.view === "launcher" : button.dataset.view === state.view; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
+  document.querySelectorAll("[data-view]").forEach((button) => { const active = (button.dataset.view === "launcher") === state.launcher; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
+  const orbit = state.launcher && state.page === "projects";
+  if (orbit !== launcher.isOpen) { if (orbit) launcher.open(); else launcher.close(); }
+  // Bahnen und Liste stehen um den Planeten, alles andere liegt vor dem zurückgenommenen Himmel.
+  launcher.place(state.panelOpen ? "work" : orbit ? "orbit" : list ? "read" : gitWorkspace.place(), state.panelOpen);
+  layoutList();
   if (launcher.isOpen) launcher.render();
-  document.querySelectorAll("[data-mobile-filter]").forEach((button) => { const active = button.dataset.mobileFilter === state.filter; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
   if (focusKey) {
     const target = document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
     if (target) {
@@ -1299,6 +1342,7 @@ function resetFilters() {
 function setViewFilter(filter) {
   state.filter = filter;
   state.page = "projects";
+  state.panelOpen = false;
   elements.search.value = state.query;
   history.replaceState(null, "", location.pathname + location.search);
   render(false);
@@ -1334,7 +1378,8 @@ function handleProjectInteraction(event) {
   const opened = event.target.closest("[data-open-id]"); if (opened) { markRecent(opened.dataset.openId); renderStats(); return; }
   if (event.target.closest("a, button, input, select, textarea, summary")) return;
   const card = event.target.closest("[data-project]");
-  if (card) openProjectDetails(card.dataset.project);
+  if (!card) return;
+  focusListRow(card.dataset.project);
 }
 
 elements.grid.addEventListener("click", (event) => {
@@ -1363,19 +1408,30 @@ elements.grid.addEventListener("keydown", (event) => {
   const card = event.target.closest("[data-project]");
   if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
-    openProjectDetails(card.dataset.project, { focusRow: true });
+    // In der Liste löst die Eingabetaste die Hauptaktion des gewählten Projekts aus.
+    const primary = card.classList.contains("wb-row") ? card.querySelector(".wb-row-act .wb-btn.primary") : null;
+    if (primary) primary.click();
+    else if (card.classList.contains("wb-row") && !card.classList.contains("focus")) focusListRow(card.dataset.project);
+    else openProjectDetails(card.dataset.project, { focusRow: true });
     return;
   }
   // Pfeiltasten wandern durch die Zeilen und nehmen den Detailbereich mit.
   if (card && event.target === card && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) {
     const rows = [...elements.grid.querySelectorAll("[data-project]")];
-    const tiles = state.view !== "list";
-    if (!tiles && ["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-    const columns = tiles ? Math.max(1, getComputedStyle(elements.grid).gridTemplateColumns.split(" ").length) : 1;
-    const step = { ArrowDown: columns, ArrowUp: -columns, ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    const next = rows[rows.indexOf(card) + step];
-    if (next) { event.preventDefault(); openProjectDetails(next.dataset.project, { focusRow: true }); }
+    if (["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    const next = rows[rows.indexOf(card) + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) { event.preventDefault(); focusListRow(next.dataset.project); }
   }
+});
+elements.grid.addEventListener("dblclick", (event) => {
+  const row = event.target.closest(".wb-row");
+  if (row && !event.target.closest("a, button")) openProjectDetails(row.dataset.project);
+});
+document.querySelector("#list-sorts").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-sort]"); if (!button) return;
+  state.sort = button.dataset.sort; elements.sort.value = state.sort; localStorage.setItem("devhub_sort", state.sort);
+  listScroller.scrollTop = 0;
+  render(false);
 });
 elements.panel.addEventListener("click", handleProjectInteraction);
 elements.remote.addEventListener("click", handleProjectInteraction);
@@ -1386,8 +1442,6 @@ document.querySelector("#view-filters").addEventListener("click", (event) => {
   if (button.dataset.filter) setViewFilter(button.dataset.filter);
   else setWorkspacePage(button.dataset.page);
 });
-document.querySelector("#mobile-workspace-tabs").addEventListener("click", (event) => { const button = event.target.closest("[data-page]"); if (button) setWorkspacePage(button.dataset.page); });
-document.querySelector("#mobile-view-filters").addEventListener("click", (event) => { const button = event.target.closest("[data-mobile-filter]"); if (button) setViewFilter(button.dataset.mobileFilter); });
 elements.techSelect.addEventListener("change", () => { state.technology = elements.techSelect.value || null; render(false); });
 elements.categorySelect.addEventListener("change", () => setCategoryFilter(elements.categorySelect.value || null));
 elements.resetFilters.addEventListener("click", resetFilters);
@@ -1400,10 +1454,7 @@ elements.sort.addEventListener("change", () => { state.sort = elements.sort.valu
 document.querySelector(".view-switch").addEventListener("click", (event) => {
   const button = event.target.closest("[data-view]");
   if (!button) return;
-  if (button.dataset.view === "launcher") { setLauncher(true); return; }
-  state.view = button.dataset.view;
-  localStorage.setItem("devhub_view", state.view);
-  render(false);
+  setLauncher(button.dataset.view === "launcher");
 });
 elements.groupToggle.addEventListener("click", () => { state.group = state.group === "category" ? "none" : "category"; localStorage.setItem("devhub_group", state.group); render(false); });
 elements.rescan.addEventListener("click", rescan); elements.emptyAction.addEventListener("click", () => state.projects.length ? resetFilters() : openWorkspaceSettings());
@@ -1412,7 +1463,6 @@ document.querySelector("#workspace-primary-action").addEventListener("click", ()
   if (state.page === "git") gitWorkspace.openAddRepository();
   else openWorkspaceSettings();
 });
-document.querySelector("#sidebar-workspace-settings").addEventListener("click", openWorkspaceSettings);
 elements.workspaceBrowse.addEventListener("click", pickWorkspace);
 elements.workspaceForm.addEventListener("submit", saveWorkspace);
 document.querySelector("#workspace-close").addEventListener("click", () => elements.workspaceDialog.close());
@@ -1423,8 +1473,6 @@ document.addEventListener("click", (event) => {
   const stackButton = event.target.closest("[data-stack-action]");
   if (stackButton && !stackButton.disabled) { runStackAction(stackButton.dataset.stackAction); return; }
   if (!elements.svcPanel.hidden && !elements.svc.contains(event.target)) setServicePanel(false);
-  // Als Ebene schließt der Detailbereich bei einem Klick daneben, außer der Klick wählt ein anderes Projekt.
-  if (!elements.panel.hidden && !widePanel.matches && event.target.isConnected && !elements.panel.contains(event.target) && !event.target.closest("[data-project], dialog, .toast-region")) closeProjectPanel();
 });
 elements.svcPanel.addEventListener("click", (event) => {
   const details = event.target.closest("[data-open-details]");
@@ -1432,19 +1480,21 @@ elements.svcPanel.addEventListener("click", (event) => {
   const opened = event.target.closest("[data-open-id]");
   if (opened) markRecent(opened.dataset.openId);
 });
-document.querySelector("#mobile-search").addEventListener("click", () => { elements.search.scrollIntoView({ block: "center" }); elements.search.focus(); });
 document.querySelector("#close-log").addEventListener("click", () => elements.logDialog.close());
 document.querySelector("#clear-log").addEventListener("click", () => { elements.logOutput.innerHTML = '<span class="log-placeholder">Ansicht geleert. Neue Ausgaben erscheinen weiterhin live.</span>'; });
 elements.restartLog.addEventListener("click", () => { if (state.activeLogId) runLauncher(state.activeLogId, "restart"); });
 elements.logDialog.addEventListener("close", () => { state.activeLogId = null; }); elements.logDialog.addEventListener("click", (event) => { if (event.target === elements.logDialog) elements.logDialog.close(); });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !elements.svcPanel.hidden) { setServicePanel(false); elements.svcPill.focus(); return; }
-  if (event.key === "Escape" && !elements.panel.hidden && !widePanel.matches && !document.querySelector("dialog[open]")) { closeProjectPanel(); return; }
+  if (event.key === "Escape" && !elements.panel.hidden && !document.querySelector("dialog[open]")) { closeProjectPanel(); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") { event.preventDefault(); palette.open(); return; }
   if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) { event.preventDefault(); (launcher.isOpen ? document.querySelector("#launcher-input") : elements.search).focus(); }
 });
 
-const gitWorkspace = createGitWorkspace({ root: elements.gitPage, state, api, renderApp: () => render(false), renderPatch, escapeHtml, toast, projectAction: runProjectAction, rescan });
+const gitWorkspace = createGitWorkspace({ root: elements.gitPage, state, api, renderApp: () => render(false), renderPatch, escapeHtml, toast, projectAction: runProjectAction, rescan,
+  projectIcon: (project) => launcher.icon(project, ""),
+  projectTitle: (project) => launcher.naming(project).title,
+  setPlace: (name) => { if (state.page === "git" && !state.panelOpen) launcher.place(name, false); } });
 
 // Einträge der Befehlspalette: zuerst Projekte mit ihren häufigsten Aktionen, dann allgemeine Befehle,
 // zuletzt Repositories aus dem GitHub-Konto, die noch nicht im Workspace liegen.
@@ -1472,8 +1522,8 @@ function paletteItems() {
     if (project.git) items.push({ ...base, icon: "code-branch", label: `${project.name} in der Git-Zentrale`, hint: project.git.dirty ? `${project.git.changedFiles} geändert` : project.git.branch || "", run: () => openGitWorkspace(project.id) });
   }
   const command = (icon, label, hint, run, keywords = "") => items.push({ group: "Befehle", icon, label, hint, run, keywords });
-  if (state.launcher) command("list", "Klassische Ansicht", "Liste oder Karten", () => setLauncher(false), "startrampe schließen liste");
-  else command("rocket", "Startrampe öffnen", "Alle Projekte auf einen Blick", () => setLauncher(true), "launcher start übersicht");
+  if (state.launcher) command("list", "Projekte als Liste", "Sortieren, filtern, gruppieren", () => { setWorkspacePage("projects"); setLauncher(false); }, "klassisch tabelle zeilen");
+  else command("circle-nodes", "Projekte auf Bahnen", "Alle Projekte um den Planeten", () => { setWorkspacePage("projects"); setLauncher(true); }, "launcher startrampe übersicht planet");
   const stack = state.stack;
   if (stack?.installed) {
     const web = webOnline();
@@ -1488,10 +1538,6 @@ function paletteItems() {
   command("rotate", "Workspace neu einlesen", state.root, rescan, "scan aktualisieren");
   command("folder-tree", "Workspace wechseln …", state.root, openWorkspaceSettings, "ordner");
   command("plus", "Repository klonen oder anlegen …", "", () => { setWorkspacePage("git"); gitWorkspace.openAddRepository(); }, "github git clone");
-  const theme = window.devhubTheme?.get() || "system";
-  for (const [choice, label] of [["light", "Helle Darstellung"], ["dark", "Dunkle Darstellung"], ["system", "Darstellung wie das System"]]) {
-    if (choice !== theme) command(themeLabels[choice][0], label, "", () => setTheme(choice), "theme thema farbe hell dunkel modus");
-  }
   command("bars", document.body.classList.contains("wb-compact") ? "Liste mit normalem Abstand" : "Liste kompakt", "", () => document.querySelector("#density-toggle").click(), "dichte zeilen abstand");
   if (state.github?.available) {
     for (const repo of state.github.repositories.filter((item) => !gitWorkspace.isInWorkspace(item)).slice(0, 60)) {
@@ -1578,9 +1624,9 @@ function launcherModel(project) {
   if (state.capabilities?.editor.available) quick.push({ id: "editor", key: "e", icon: "code", label: editorName.split(" ")[0], title: `In ${editorName} öffnen`, run: () => runProjectAction(project.id, "editor") });
   if (state.capabilities?.terminal.available) quick.push({ id: "terminal", key: "t", icon: "terminal", label: "Terminal", title: `In ${state.capabilities.terminal.name || "Terminal"} öffnen`, run: () => runProjectAction(project.id, "terminal") });
   quick.push({ id: "folder", key: "f", icon: "folder-open", regular: true, label: isMac ? "Finder" : "Ordner", title: "Im Ordner zeigen", run: () => runProjectAction(project.id, "folder") });
-  if (project.git) quick.push({ id: "git", key: "g", icon: "code-branch", label: "Git", title: "In der Git-Zentrale öffnen", run: () => { setLauncher(false); openGitWorkspace(project.id); } });
+  if (project.git) quick.push({ id: "git", key: "g", icon: "code-branch", label: "Git", title: "In der Git-Zentrale öffnen", run: () => openGitWorkspace(project.id) });
   quick.push({ id: "copy", key: "c", icon: "copy", regular: true, label: "Pfad", title: projectPath(project), run: () => copyToClipboard(projectPath(project), "Projektpfad kopiert.") });
-  quick.push({ id: "details", key: "d", icon: "sliders", label: "Details", title: "Alle Details in der Werkbank", run: () => showLauncherDetails(project) });
+  quick.push({ id: "details", key: "d", icon: "sliders", label: "Station", title: "Alles zu diesem Projekt", run: () => showLauncherDetails(project) });
 
   let git = null;
   if (project.git) {
@@ -1591,7 +1637,7 @@ function launcherModel(project) {
       commit: last ? { subject: last.subject, ago: shortAgo(last.date), hash: last.hash } : null,
       activity: Array.isArray(project.git.activity) ? project.git.activity : [],
       stale: project.git.staleBranches?.length || 0,
-      run: () => { setLauncher(false); openGitWorkspace(project.id); }
+      run: () => openGitWorkspace(project.id)
     };
   }
 
@@ -1613,21 +1659,57 @@ function notifyLauncherMenu(projectId) {
 }
 
 function showLauncherDetails(project) {
-  setLauncher(false);
-  openProjectDetails(project.id, { focusRow: true });
+  openProjectDetails(project.id);
 }
 
+// Bahnen an oder aus; render() öffnet und schließt die Startrampe passend zu Seite und Ansicht.
 function setLauncher(open) {
   state.launcher = open;
-  if (open) localStorage.setItem("devhub_launcher", "1");
-  else localStorage.removeItem("devhub_launcher");
-  if (open) launcher.open();
-  else launcher.close();
+  localStorage.setItem("devhub_launcher", open ? "1" : "0");
   render(false);
 }
 
+const placeFilters = {
+  favorites: (project) => state.favorites.has(project.id),
+  recent: (project) => state.recent.includes(project.id),
+  running: projectIsRunning,
+  attention: (project) => projectAttentionReasons(project).length > 0
+};
+// Aufmerksamkeit: je Anlass eine Karte mit dem nächsten Schritt. Zuerst die Dienste, dann die Projekte.
+function attentionSignals() {
+  const list = [];
+  const stack = state.stack;
+  const dependent = stackDependentProjects();
+  if (stack?.installed && !webOnline() && dependent.length) {
+    list.push({ kind: "Dienste", tone: "amber", icon: "power-off", title: `${stack.webServerName || "Der Webserver"} ist aus`,
+      text: `${dependent.length === 1 ? "1 Projekt ist" : `${dependent.length} Projekte sind`} über ${stack.name} gerade nicht erreichbar.`,
+      action: stackAction("start") ? { label: "Dienste starten", busy: Boolean(state.stackPending), run: () => runStackAction("start") } : null });
+  }
+  const kinds = {
+    error: ["Starter abgebrochen", "rose"], conflict: ["Git-Konflikt", "rose"], behind: ["Commits zum Holen", "blue"],
+    ahead: ["Nicht gepusht", "blue"], changes: ["Offene Änderungen", "amber"]
+  };
+  for (const project of [...state.projects].sort(smartOrder)) {
+    const reasons = projectAttentionReasons(project);
+    if (!reasons.length) continue;
+    const [kind, tone] = kinds[reasons[0].kind];
+    const failed = project.launchers.find((launcher) => launcher.runtime.status === "error");
+    const action = reasons[0].kind === "error" && failed ? { label: "Log ansehen", run: () => openLogs(failed.id) }
+      : { label: reasons[0].kind === "conflict" ? "Konflikte lösen" : reasons[0].kind === "changes" ? "Ansehen" : "Zur Git-Zentrale", run: () => openGitWorkspace(project.id) };
+    list.push({ project, kind, tone, text: reasons.map((reason) => reason.label).join(" · "), action });
+  }
+  return list;
+}
+
+const placeHeadings = { all: "Woran arbeitest du?", attention: "Was braucht dich?", running: "Was läuft gerade?", favorites: "Deine Favoriten", recent: "Zuletzt geöffnet" };
+
 const launcher = createLauncher({
-  projects: () => [...state.projects].sort(smartOrder),
+  // Der Ort in der Kopfzeile (Favoriten, Aufmerksamkeit …) bestimmt, welche Projekte auf den Bahnen stehen.
+  projects: () => state.projects.filter(placeFilters[state.filter] || (() => true)).sort(smartOrder),
+  everything: () => [...state.projects].sort(smartOrder),
+  signals: () => state.filter === "attention" ? attentionSignals() : null,
+  total: () => state.projects.length,
+  heading: () => placeHeadings[state.filter] || placeHeadings.all,
   // Kategorieordner haben Vorrang; ohne sie gruppiert die Startrampe selbst nach Stack.
   categoryGroups: (projects) => projects.some((project) => project.categoryPath) ? projectGroups(projects) : null,
   action: launcherAction,
@@ -1635,9 +1717,8 @@ const launcher = createLauncher({
   onMenuOpen: (project) => loadMissingLogTails(project.id),
   details: showLauncherDetails,
   escapeHtml,
-  modKeyLabel: isMac ? "⌘" : "Strg",
-  onClose: () => setLauncher(false)
+  modKeyLabel: isMac ? "⌘" : "Strg"
 });
-if (state.launcher) launcher.open();
+if (state.launcher && state.page === "projects") launcher.open();
 
 bootstrap();

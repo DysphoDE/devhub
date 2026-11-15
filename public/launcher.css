@@ -1,18 +1,6 @@
-/* Startrampe: Vollbildansicht über der Werkbank. Sie ist in beiden Themen dunkel, weil sie vom Hintergrund lebt,
-   und steht deshalb bewusst nicht in themeSourceFiles (src/theme.ts). Layout und Bewegung rechnet launcher.js. */
+/* Startrampe: die Projektansicht „Bahnen“ und das Aktionsmenü. Der Himmel dahinter und der Aufbau der App
+   stehen in sky.css, Tokens in base.css; Layout und Bewegung rechnet launcher.js. */
 .launcher {
-  --l-night: #05060f;
-  --l-text: #f4f3fb;
-  --l-muted: rgba(236, 234, 250, .72);
-  --l-quiet: rgba(236, 234, 250, .5);
-  --l-glass: rgba(14, 14, 32, .42);
-  --l-line: rgba(255, 255, 255, .16);
-  --l-hover: rgba(255, 255, 255, .08);
-  --l-run: #3ee6b4;
-  --l-dirty: #ffb547;
-  --l-ahead: #73a7ff;
-  --l-error: #ff6b7a;
-  --l-ease: cubic-bezier(.16, 1, .3, 1);
   /* Der Planet liegt wie in launcher-scene.js: Einheit = max(Fensterbreite, 16/9 der Höhe), Rand bei 31 % davon.
      Die linke Spalte endet bei 25 %, so bleibt sie mit Abstand zum Glühen ganz im Planeten. */
   --l-intro: max(260px, calc(0.25 * max(100vw, 177.78vh) - 36px));
@@ -23,36 +11,13 @@
   overflow-y: auto;
   color-scheme: dark;
   color: var(--l-text);
-  background: var(--l-night);
   font: 400 14px/1.4 "Inter", system-ui, sans-serif;
 }
 .launcher[hidden] { display: none; }
 body.launcher-open { overflow: hidden; }
-/* Rückmeldungen wie „gestartet“ müssen über der Startrampe erscheinen. */
-body.launcher-open .toast-region { z-index: 70; }
 
-/* ───── Himmel ───── */
-/* launcher-scene.js rechnet den Himmel live in WebGL. Ohne WebGL2 (.no-gl) steht hier ein gemalter Planet
-   an derselben Stelle; seine Lage setzt launcher.js in --planet-x, --planet-y und --planet-r. */
-.launcher-scene, .launcher-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.launcher-scene { display: block; }
-.launcher-sky { display: none; }
-.launcher.no-gl .launcher-scene { display: none; }
-.launcher.no-gl .launcher-sky {
-  display: block;
-  background:
-    radial-gradient(circle at var(--planet-x, 0) var(--planet-y, 50%),
-      #06051a 0, #0c0824 calc(var(--planet-r, 30vw) - 40px), #3b2378 calc(var(--planet-r, 30vw) - 6px), #f6d3ee var(--planet-r, 30vw),
-      rgba(160, 100, 255, .4) calc(var(--planet-r, 30vw) + 3px), rgba(120, 70, 220, .12) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
-    radial-gradient(70% 90% at 72% 38%, rgba(70, 40, 150, .32), transparent 70%),
-    radial-gradient(50% 60% at 88% 82%, rgba(40, 60, 160, .2), transparent 70%),
-    var(--l-night);
-}
-
-/* Öffnen: die Werkbank blendet über, der Himmel kommt aus der Nähe zur Ruhe (Licht und Fäden blendet die Szene selbst ein). */
+/* Öffnen: die Ansicht blendet über, der Himmel kommt aus der Nähe zur Ruhe (Licht und Fäden blendet die Szene selbst ein). */
 .launcher.arriving { animation: l-fade-in .4s ease both; }
-.launcher.arriving .launcher-scene { animation: l-scene-in 2.6s var(--l-ease) both; }
-.launcher.arriving .launcher-top { animation: l-fade-in .9s ease .3s both; }
 .launcher.arriving .launcher-intro > * { animation: l-rise 1s var(--l-ease) both; }
 .launcher.arriving .launcher-intro > :nth-child(1) { animation-delay: .25s; }
 .launcher.arriving .launcher-intro > :nth-child(2) { animation-delay: .38s; }
@@ -64,36 +29,6 @@ body.launcher-open .toast-region { z-index: 70; }
 @keyframes l-rise { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
 @keyframes l-leave { to { opacity: 0; } }
 
-/* ───── Kopf ───── */
-.launcher-top {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 24px 34px;
-  pointer-events: none;
-}
-.launcher-top > * { pointer-events: auto; }
-.launcher-brand { font-size: 24px; font-weight: 650; letter-spacing: -.02em; text-shadow: 0 2px 16px rgba(0, 0, 0, .6); }
-.launcher-classic {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 18px;
-  border: 1px solid var(--l-line);
-  border-radius: 999px;
-  background: var(--l-glass);
-  backdrop-filter: blur(8px);
-  color: var(--l-text);
-  font: 500 13px/1 "Inter", sans-serif;
-  cursor: pointer;
-  transition: background .2s, border-color .2s, transform .2s var(--l-ease);
-}
-.launcher-classic:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .32); transform: translateY(-1px); }
-.launcher-classic:focus-visible { outline: 2px solid #b9a6ff; outline-offset: 2px; }
-
 /* ───── Bühne und linke Spalte ───── */
 .launcher-stage {
   position: relative;
@@ -102,7 +37,7 @@ body.launcher-open .toast-region { z-index: 70; }
   grid-template-columns: var(--l-intro) 1fr;
   align-items: center;
   gap: 4vw calc(0.1 * max(100vw, 177.78vh));
-  padding: 104px 48px 76px 36px;
+  padding: calc(var(--hub-top, 80px) + 24px) 48px 76px 36px;
 }
 .launcher-intro { position: relative; z-index: 1; container-type: inline-size; }
 .launcher-intro h1 {
@@ -113,7 +48,7 @@ body.launcher-open .toast-region { z-index: 70; }
   line-height: 1.05;
   /* Leichter Verlauf ins Violette; der Schatten kommt als Filter, weil die Schrift selbst durchsichtig ist. */
   color: transparent;
-  background: linear-gradient(175deg, #fff 35%, #cdbfff 110%);
+  background: linear-gradient(175deg, #fff 40%, #c9ccd6 115%);
   -webkit-background-clip: text;
   background-clip: text;
   filter: drop-shadow(0 2px 22px rgba(0, 0, 0, .65));
@@ -128,15 +63,15 @@ body.launcher-open .toast-region { z-index: 70; }
   padding: 0 16px 0 20px;
   border: 1px solid rgba(255, 255, 255, .38);
   border-radius: 999px;
-  background: rgba(8, 8, 24, .55);
+  background: rgba(8, 9, 13, .6);
   backdrop-filter: blur(10px);
   box-shadow: 0 10px 40px -12px rgba(0, 0, 0, .6);
   transition: border-color .2s, box-shadow .3s, background .2s;
 }
 .launcher-search:focus-within {
   border-color: rgba(255, 255, 255, .3);
-  background: rgba(10, 10, 30, .7);
-  box-shadow: 0 0 0 4px rgba(160, 130, 255, .14), 0 0 44px -8px rgba(160, 120, 255, .6);
+  background: rgba(10, 11, 16, .76);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, .08), 0 0 44px -10px rgba(255, 255, 255, .45);
 }
 /* Im Fokus kreist ein Lichtpunkt um den Rand des Suchfelds. */
 .launcher-search::before {
@@ -145,7 +80,7 @@ body.launcher-open .toast-region { z-index: 70; }
   inset: -1px;
   padding: 1.5px;
   border-radius: inherit;
-  background: conic-gradient(from var(--l-orbit), rgba(255, 255, 255, .5) 0 52%, #b9a6ff 68%, #7fe0ff 80%, #fff 86%, rgba(255, 255, 255, .5) 96%);
+  background: conic-gradient(from var(--l-orbit), rgba(255, 255, 255, .4) 0 56%, #7fe0ff 72%, #fff 84%, rgba(255, 255, 255, .4) 96%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -261,7 +196,7 @@ body.launcher-open .toast-region { z-index: 70; }
 }
 .launcher-orbit {
   fill: none;
-  stroke: rgba(205, 190, 255, .2);
+  stroke: rgba(255, 255, 255, .18);
   stroke-width: 1;
   stroke-dasharray: 1 7;
   stroke-linecap: round;
@@ -278,13 +213,13 @@ body.launcher-open .toast-region { z-index: 70; }
 .launcher.arriving .launcher-orbits { animation: l-fade-in 1.4s ease .9s both; }
 .launcher.menu-active .launcher-orbits { opacity: .4; }
 
-.launcher-group.tone-violet { --tone: #8a5cff; }
-.launcher-group.tone-teal { --tone: #12b394; }
-.launcher-group.tone-blue { --tone: #3a78ff; }
-.launcher-group.tone-amber { --tone: #d9920f; }
-.launcher-group.tone-rose { --tone: #e5437a; }
-.launcher-group.tone-green { --tone: #24a14b; }
-.launcher-group.tone-orange { --tone: #e0631f; }
+.tone-cyan { --tone: #1596b8; }
+.tone-teal { --tone: #12b394; }
+.tone-blue { --tone: #3a78ff; }
+.tone-amber { --tone: #d9920f; }
+.tone-rose { --tone: #e5437a; }
+.tone-green { --tone: #24a14b; }
+.tone-orange { --tone: #e0631f; }
 
 .launcher-label {
   display: inline-flex;
@@ -342,7 +277,7 @@ body.launcher-open .toast-region { z-index: 70; }
   border-radius: inherit;
   background:
     radial-gradient(calc(150px * var(--ls, 1)) circle at var(--mx, 14%) var(--my, 50%), color-mix(in srgb, var(--tone, #fff) 48%, transparent), transparent 72%),
-    linear-gradient(90deg, color-mix(in srgb, var(--tone, #fff) 26%, rgba(12, 12, 30, .5)), color-mix(in srgb, var(--tone, #fff) 7%, rgba(12, 12, 30, .4)));
+    linear-gradient(90deg, color-mix(in srgb, var(--tone, #fff) 26%, rgba(12, 13, 18, .5)), color-mix(in srgb, var(--tone, #fff) 7%, rgba(12, 13, 18, .4)));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone, #fff) 34%, rgba(255, 255, 255, .1)), inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 26px -14px rgba(0, 0, 0, .8);
   opacity: 0;
   transition: opacity .25s, box-shadow .25s;
@@ -381,7 +316,7 @@ body.launcher-open .toast-region { z-index: 70; }
 .launcher-item:active .launcher-icon { transform: scale(.95); transition-duration: .1s; }
 /* Feine Lichtkante oben, wie bei einem App-Symbol. */
 .launcher-icon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
-.launcher-burst { position: absolute; inset: -2px; border-radius: inherit; border: 2px solid color-mix(in srgb, var(--tone, #b9a6ff) 70%, #fff); box-shadow: 0 0 20px color-mix(in srgb, var(--tone, #b9a6ff) 80%, transparent); pointer-events: none; }
+.launcher-burst { position: absolute; inset: -2px; border-radius: inherit; border: 2px solid color-mix(in srgb, var(--tone, #fff) 70%, #fff); box-shadow: 0 0 20px color-mix(in srgb, var(--tone, #fff) 80%, transparent); pointer-events: none; }
 .launcher-icon img { width: 26px; height: 26px; object-fit: contain; user-select: none; }
 .launcher-icon.raster img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .launcher-icon.initials {
@@ -392,10 +327,10 @@ body.launcher-open .toast-region { z-index: 70; }
   text-shadow: 0 1px 2px rgba(0, 0, 0, .3);
 }
 .launcher-icon.tone-0 { background: linear-gradient(140deg, #ff6a88, #ff99ac); }
-.launcher-icon.tone-1 { background: linear-gradient(140deg, #5b8cff, #7a5cff); }
+.launcher-icon.tone-1 { background: linear-gradient(140deg, #4f8dff, #36b6e8); }
 .launcher-icon.tone-2 { background: linear-gradient(140deg, #18c29c, #0f8f9f); }
 .launcher-icon.tone-3 { background: linear-gradient(140deg, #ffb347, #ff7b39); }
-.launcher-icon.tone-4 { background: linear-gradient(140deg, #b25cff, #ff5cc8); }
+.launcher-icon.tone-4 { background: linear-gradient(140deg, #7f899c, #525b6f); }
 .launcher-icon.tone-5 { background: linear-gradient(140deg, #3fc7ff, #3f7bff); }
 
 /* Laufende Projekte pulsieren, arbeitende drehen einen Ring. */
@@ -433,7 +368,7 @@ body.launcher-open .toast-region { z-index: 70; }
 .launcher-text { min-width: 0; text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 12px rgba(5, 6, 15, .9); }
 .launcher-name, .launcher-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .launcher-name { font-size: 14px; font-weight: 560; letter-spacing: -.005em; }
-.launcher-name mark { color: #fff; background: color-mix(in srgb, var(--tone, #8a5cff) 55%, transparent); border-radius: 3px; padding: 0 1px; }
+.launcher-name mark { color: #fff; background: color-mix(in srgb, var(--tone, #fff) 55%, transparent); border-radius: 3px; padding: 0 1px; }
 .launcher-sub { color: var(--l-muted); font-size: 12px; transition: color .2s; }
 .launcher-item:hover .launcher-sub, .launcher-item:focus-visible .launcher-sub { color: rgba(236, 234, 250, .88); }
 
@@ -459,7 +394,7 @@ body.launcher-open .toast-region { z-index: 70; }
 
 /* ───── Aktionsmenü ───── */
 .launcher-menu {
-  --tone: #8a5cff;
+  --tone: #9aa3b8;
   position: fixed;
   z-index: 3;
   width: 396px;
@@ -468,7 +403,7 @@ body.launcher-open .toast-region { z-index: 70; }
   flex-direction: column;
   border: 1px solid rgba(255, 255, 255, .15);
   border-radius: 22px;
-  background: linear-gradient(180deg, rgba(26, 22, 56, .8), rgba(9, 9, 24, .9));
+  background: linear-gradient(180deg, rgba(20, 21, 28, .82), rgba(7, 8, 12, .92));
   backdrop-filter: blur(28px) saturate(170%);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
   box-shadow:
@@ -486,7 +421,7 @@ body.launcher-open .toast-region { z-index: 70; }
   position: absolute;
   width: 14px;
   height: 14px;
-  background: rgba(24, 20, 52, .95);
+  background: rgba(19, 20, 27, .96);
   border: 1px solid rgba(255, 255, 255, .15);
   transform: rotate(45deg);
 }
@@ -775,21 +710,73 @@ body.launcher-open .toast-region { z-index: 70; }
 
 /* ───── Schmaler ───── */
 @media (max-width: 1180px) {
-  /* Untereinander gestapelt scrollt die Seite; der Kopf scrollt mit, statt über den Gruppen zu stehen. */
-  .launcher-top { position: absolute; }
-  .launcher-stage { grid-template-columns: 1fr; align-items: start; padding: 100px 28px 90px; }
+  /* Untereinander gestapelt scrollt die Seite. */
+  .launcher-stage { grid-template-columns: 1fr; align-items: start; padding: calc(var(--hub-top, 80px) + 20px) 28px 90px; }
   .launcher-intro { max-width: 560px; }
 }
 @media (max-width: 720px) {
-  .launcher-top { padding: 18px 16px; }
-  .launcher-stage { padding: 84px 16px 40px; gap: 40px; }
+  .launcher-stage { padding: calc(var(--hub-top, 80px) + 12px) 16px 40px; gap: 40px; }
   .launcher-atlas { grid-template-columns: 1fr; gap: 34px; }
   .launcher-intro h1 { font-size: 36px; }
   .launcher-hint { display: none; }
   .launcher-status { position: static; padding: 0 16px 28px; flex-wrap: wrap; }
-  .launcher-classic span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .launcher, .launcher *, .launcher *::before, .launcher *::after { animation: none !important; transition: none !important; }
 }
+
+/* ───── Aufmerksamkeit ───── */
+/* Was dich braucht, steht als Karte auf der innersten Bahn (Lage setzt launcher.js); alle übrigen Projekte
+   bleiben als gedimmte Symbole auf den äußeren Bahnen. Schmal stehen die Karten untereinander. */
+.launcher-signals { display: grid; gap: 14px; }
+.launcher-atlas.placed .launcher-signals { display: block; }
+.launcher-signal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(440px, 100%);
+  min-height: 112px;
+  padding: 14px 16px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, rgba(255, 255, 255, .12));
+  border-radius: 22px;
+  background: var(--l-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .9), 0 0 50px -24px var(--tone), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.launcher-atlas.placed .launcher-signal { position: absolute; width: 440px; height: 112px; }
+.launcher-signal-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; }
+button.launcher-signal-main { cursor: pointer; }
+button.launcher-signal-main:focus-visible { outline: 2px solid color-mix(in srgb, var(--tone) 70%, #fff); outline-offset: 6px; }
+.launcher-atlas.placed .launcher-signal .launcher-icon { width: 42px; height: 42px; border-radius: 12px; }
+.launcher-signal-glyph { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: color-mix(in srgb, var(--tone) 24%, transparent); color: color-mix(in srgb, var(--tone) 60%, #fff); font-size: 16px; }
+.launcher-signal-text { min-width: 0; display: grid; gap: 2px; }
+.launcher-signal-kind { color: color-mix(in srgb, var(--tone) 55%, #fff); font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; }
+.launcher-signal-text b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.launcher-signal-text small { display: -webkit-box; color: var(--l-muted); font-size: 12.5px; line-height: 1.4; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.launcher-signal-act {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 70%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 66%, #000), color-mix(in srgb, var(--tone) 38%, #0b0b1e));
+  box-shadow: 0 10px 26px -12px var(--tone), inset 0 1px 0 rgba(255, 255, 255, .22);
+  color: #fff;
+  font: 560 13px/1 "Inter", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter .2s, transform .25s var(--l-ease);
+}
+.launcher-signal-act:hover:not(:disabled) { filter: brightness(1.15); transform: translateY(-1px); }
+.launcher-signal-act:disabled { opacity: .55; cursor: default; }
+.launcher-signal-act:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.launcher-quiet { position: absolute; padding: 0; border: 0; border-radius: 9px; background: none; cursor: pointer; opacity: .34; transition: opacity .2s, transform .3s var(--l-ease); }
+.launcher-quiet:hover, .launcher-quiet:focus-visible, .launcher-quiet.menu-open { opacity: 1; transform: scale(1.18); outline: none; }
+.launcher-atlas.placed .launcher-quiet .launcher-icon { width: 32px; height: 32px; border-radius: 9px; }
+.launcher-atlas.placed .launcher-quiet .launcher-icon img { width: 22px; height: 22px; }
+.launcher-atlas.placed .launcher-quiet .launcher-icon.raster img { width: 100%; height: 100%; }
+.launcher-atlas.placed .launcher-quiet .launcher-icon.initials { font-size: 11.5px; }
+.launcher-atlas:not(.placed) .launcher-quiet { display: none; }
+.launcher-quiet-note { position: fixed; right: 44px; bottom: 22px; margin: 0; color: var(--l-muted); font-size: 12px; text-shadow: 0 1px 6px rgba(0, 0, 0, .8); }

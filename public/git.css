@@ -1,606 +1,654 @@
-/* Git-Zentrale: Repository-Liste in der Seitenleiste, Board, Kopfzeile, Änderungen, Verlauf, Branches und Dialoge. */
+/* Git-Zentrale: zwei Orte im Himmel. In der Übersicht ist der Planet das Remote und die Repositories stehen auf
+   Bahnen um ihn; in einem Repository hängen Arbeitskopie und Verlauf an einem Faden, die Repositories stehen als
+   Symbole auf dem Rand des Planeten. Nichts liegt auf einem Blatt, nur Diff und Verwaltung haben eine Fläche.
+   Tokens, Knöpfe (.wb-btn) und Diff-Zeilen stehen in base.css, der Rahmen in sky.css. */
 
-.git-page { animation: git-page-in .28s cubic-bezier(.2,.8,.2,1); }
-/* The dialog lives on <body>, outside .git-page, so both carry the token set. */
-.git-page,.gw-dialog { --gw-border: #e3e7ee; --gw-muted: #778394; --gw-ink: #26334a; --gw-blue: #3559dd; --gw-soft: #edf2ff; --gw-surface: #fff; --gw-surface-2: #f5f7fa; --gw-accent: #d9662c; --gw-accent-dark: #bf5420; --gw-accent-soft: #fbeee6; --gw-head: #1c2536; --gw-head-ink: #e8edf5; --gw-head-muted: #8fa0ba; }
-.git-page { min-width: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; color: #263347; font: var(--type-body)/1.5 var(--body); }
-
-.gw-shell { flex: 1; min-height: 0; border: 1px solid #d8dee8; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 6px 28px #25354e08, 0 1px 2px #25354e0a; }
-.gw-main { min-width: 0; display: flex; flex-direction: column; background: #fff; }
+/* ───── Rahmen ───── */
+.git-page { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; color: var(--l-text); font: var(--type-body)/1.5 var(--font-ui); }
+.gw-shell { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.gw-main { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.gw-shell.repo .gw-main { display: grid; grid-template-columns: 348px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 26px; }
+.gw-shell.repo .gw-main > .gw-notice.progress { grid-column: 1 / -1; }
+.gw-shell.repo .gw-main:has(> .gw-notice.progress) { grid-template-rows: auto minmax(0, 1fr); }
+.gw-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.gw-stage > .gw-guide, .gw-stage > .gw-notice { margin-inline: 0; }
+.gw-view { min-height: 0; flex: 1; overflow: auto; scrollbar-width: thin; }
 .gw-mono { font-family: var(--mono); }
-.gw-muted { color: #a7b1c2; }
+.gw-muted { color: var(--l-quiet); }
+.gw-cap, .gw-thread-cap { margin: 0; color: var(--l-muted); font: 650 11px/1.4 var(--font-ui); letter-spacing: .1em; text-transform: uppercase; }
+/* Getönte Knöpfe tragen die Farbe ihres Zustands; Weiß bleibt der einen Aktion der Ansicht. */
+.wb-btn.gw-tint, .wb-btn.gw-sync:not(.tone-ok):not(.tone-neutral) { border-color: color-mix(in srgb, var(--tone) 45%, transparent); background: color-mix(in srgb, var(--tone) 13%, transparent); color: var(--tone-ink); }
+.wb-btn.gw-tint:hover:not(:disabled), .wb-btn.gw-sync:not(.tone-ok):not(.tone-neutral):hover:not(:disabled) { border-color: color-mix(in srgb, var(--tone) 70%, transparent); background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone-ink); }
 
-/* Buttons */
-.gw-button { min-height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 11px; color: #435168; background: #fff; border: 1px solid #d8dee8; border-radius: 7px; font: 500 var(--type-caption)/1.4 var(--body); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
-.gw-button:hover:not(:disabled) { background: #f3f6fb; border-color: #b9c5d8; color: #2447bb; }
-.gw-button:disabled { opacity: .42; cursor: default; }
-.gw-button b { padding: 0 5px; border-radius: 4px; background: #6a7a9d15; font-size: var(--type-micro); font-weight: 500; }
-.gw-primary { color: #fff; border-color: var(--gw-accent); background: var(--gw-accent); box-shadow: 0 1px 2px #bf542033; }
-.gw-primary:hover:not(:disabled) { color: #fff; background: var(--gw-accent-dark); border-color: var(--gw-accent-dark); }
-.gw-primary b { background: #ffffff2a; }
-.gw-icon-button { width: 30px; min-height: 30px; flex: 0 0 30px; padding: 0; color: #8490a0; border-color: transparent; background: transparent; }
-.gw-icon-button.active { color: var(--gw-blue); background: var(--gw-soft); }
-.gw-link { min-height: 26px; padding: 3px 5px; border-color: transparent; background: transparent; color: #4c64ad; font-size: var(--type-micro); box-shadow: none; }
-.gw-small { min-height: 28px; padding: 4px 10px; font-size: var(--type-micro); }
-.gw-quiet { color: #6b7a92; }
-.gw-danger-link { color: #a5565b; }
-.gw-danger-link:hover:not(:disabled) { color: #ae3943; background: #fff2f2; border-color: #edc7ca; }
-.gw-danger { color: #fff; background: #ba414b; border-color: #a93640; }
-.gw-danger:hover:not(:disabled) { background: #a8323c; color: #fff; border-color: #a8323c; }
-.gw-danger-soft { color: #b42323; background: #fff; border-color: #f0c9c9; }
-.gw-danger-soft:hover:not(:disabled) { color: #8f1f1f; background: #fde5e5; border-color: #f0c9c9; }
-.gw-block { width: 100%; }
-.gw-button:focus-visible,.gw-file button:focus-visible,.gw-repo:focus-visible,.gw-history-row:focus-visible,.gw-seg-menu:focus-visible,.gw-menu-main:focus-visible,.gw-file-group-head:focus-visible,.gw-dialog textarea:focus-visible,.gw-composer textarea:focus-visible { outline: 2px solid #6683ee; outline-offset: -2px; }
+/* ───── Bausteine ───── */
+/* Abschnittsmarken: klein, gesperrt, in Versalien. Abstände setzt jeder Bereich selbst. */
+.gw-repositories > header > span, .gw-rail-label, .gw-menu-label, .gw-select-all strong, .gw-composer-heading > span, .gw-advanced-note > span, .gw-calm-history header span, .gw-card h4, .gw-field > span, .gw-dialog-divider, .gw-github > header strong, .gw-fetch-section h3 { margin: 0; color: var(--l-muted); font: 650 11px/1.4 var(--font-ui); letter-spacing: .09em; text-transform: uppercase; }
 
-/* Chips and status marks */
-.gw-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font: 600 var(--type-micro)/1.6 var(--body); white-space: nowrap; background: #eef1f6; color: #5a6a84; }
+/* Zustandsfarben: .tone-* setzt --tone (Fläche, Rand, Punkt) und --tone-ink (Schrift); ohne Zustand bleibt es neutral. */
+.git-page, .gw-dialog, :is(.git-page, .gw-dialog) .tone-neutral { --tone: var(--l-muted); --tone-ink: var(--l-text); }
+:is(.git-page, .gw-dialog) .tone-ok { --tone: var(--l-run); --tone-ink: var(--l-run-ink); }
+:is(.git-page, .gw-dialog) :is(.tone-info, .tone-accent) { --tone: var(--l-ahead); --tone-ink: var(--l-ahead-ink); }
+:is(.git-page, .gw-dialog) .tone-warn { --tone: var(--l-dirty); --tone-ink: var(--l-dirty-ink); }
+:is(.git-page, .gw-dialog) .tone-danger { --tone: var(--l-error); --tone-ink: var(--l-error-ink); }
+
+/* Knöpfe: .wb-btn aus base.css, hier nur, was es dort nicht gibt. */
+.wb-btn.gw-link { padding: 0 8px; color: var(--l-text); }
+.wb-btn.gw-block { width: 100%; }
+.wb-btn.icon.active { background: var(--l-active); color: var(--l-ink); }
+.wb-btn.gw-danger-link { color: var(--l-error-ink); }
+.wb-btn.gw-danger-link:hover:not(:disabled) { background: color-mix(in srgb, var(--l-error) 14%, transparent); color: var(--l-error-ink); }
+.wb-btn.gw-danger-soft { border-color: color-mix(in srgb, var(--l-error) 34%, transparent); background: color-mix(in srgb, var(--l-error) 10%, transparent); color: var(--l-error-ink); }
+.wb-btn.gw-danger-soft:hover:not(:disabled) { border-color: color-mix(in srgb, var(--l-error) 60%, transparent); background: color-mix(in srgb, var(--l-error) 18%, transparent); color: var(--l-error-ink); }
+.wb-btn.gw-danger { border-color: transparent; background: var(--l-error); color: var(--l-on-light); font-weight: 600; }
+.wb-btn.gw-danger:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--l-error) 84%, #fff); color: var(--l-on-light); transform: translateY(-1px); }
+:is(.git-page, .gw-dialog) .wb-btn b { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .1); font: 600 12px/1.4 var(--font-ui); font-variant-numeric: tabular-nums; }
+:is(.git-page, .gw-dialog) kbd { display: inline-grid; place-items: center; min-width: 18px; padding: 3px 5px; border: 1px solid var(--l-line); border-bottom-width: 2px; border-radius: 6px; background: var(--l-fill); color: var(--l-muted); font: 500 11px/1 var(--font-ui); }
+
+/* Segmente: Ansichten, Filter und Umschalter als Pillen in einer Schale. */
+.gw-segtabs, .gw-board-filters, .gw-change-switch { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-well); }
+:is(.gw-segtabs, .gw-board-filters, .gw-change-switch) .wb-btn { min-height: 30px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--l-muted); font-weight: 520; }
+:is(.gw-segtabs, .gw-board-filters, .gw-change-switch) .wb-btn.active { background: var(--l-active); color: var(--l-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+.gw-segtabs .wb-btn b { color: var(--l-dirty-ink); }
+.gw-segtab-extra { display: flex; align-items: center; margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--l-line); }
+.gw-segtab-extra .wb-btn.icon { width: 26px; min-height: 26px; padding: 0; }
+
+/* Marken, Zeichen, Kürzel */
+.gw-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--tone) 10%, transparent); color: var(--tone-ink); font: 520 12px/1.5 var(--font-ui); white-space: nowrap; }
 .gw-chip i { font-size: 10px; }
-.gw-chip.tone-ok { background: #e3f5eb; color: #1e7a4d; }
-.gw-chip.tone-info { background: #e6ebfb; color: #3f52b5; }
-.gw-chip.tone-warn { background: #fdf1dc; color: #9a6612; }
-.gw-chip.tone-danger { background: #fde5e5; color: #b42323; }
-.gw-status { width: 18px; height: 18px; flex: 0 0 18px; display: inline-grid; place-items: center; border-radius: 5px; font: 700 10.5px/1 var(--mono); color: #8a6a1c; background: #fdf1dc; }
-.gw-status.status-A,.gw-status.status-\? { color: #1e7a4d; background: #e3f5eb; }
-.gw-status.status-D { color: #b42323; background: #fde5e5; }
-.gw-status.status-R,.gw-status.status-C { color: #3f52b5; background: #e6ebfb; }
-.gw-status.status-U { color: #fff; background: #b42323; }
-.gw-status.status-T { color: #5a6a84; background: #eef1f6; }
-.gw-avatar { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; background: #5470d9; color: #fff; display: grid; place-items: center; font: 600 10px/1 var(--body); letter-spacing: .02em; }
+.gw-badge, .gw-ref { padding: 1px 8px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-fill); color: var(--l-text); font: 500 12px/1.45 var(--font-ui); font-style: normal; white-space: nowrap; }
+.gw-badge { margin-left: 6px; color: var(--l-muted); }
+.gw-ref:not(.merge, .ahead) { font-family: var(--mono); }
+.gw-ref.ahead { border-color: color-mix(in srgb, var(--l-ahead) 34%, transparent); background: color-mix(in srgb, var(--l-ahead) 10%, transparent); color: var(--l-ahead-ink); }
+/* Dateistatus als farbiger Buchstabe: M geändert, A neu, D gelöscht, R umbenannt, ! Konflikt. */
+.gw-status { display: inline-block; width: 14px; flex: 0 0 14px; color: var(--l-dirty-ink); font: 600 13px/1 var(--mono); text-align: center; }
+.gw-status.status-A, .gw-status.status-\? { color: var(--l-run-ink); }
+.gw-status.status-D, .gw-status.status-U { color: var(--l-error-ink); }
+.gw-status.status-R, .gw-status.status-C { color: var(--l-ahead-ink); }
+.gw-status.status-T { color: var(--l-muted); }
+.gw-avatar { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border: 1px solid var(--l-line); border-radius: 50%; background: var(--l-active); color: var(--l-ink); font: 600 11px/1 var(--font-ui); letter-spacing: .02em; }
 
-/* Sidebar repository rail (dark sidebar styling lives in design-system.css) */
-/* Repository-Liste in der Seitenleiste: eine Zeile pro Repository, Zustand als Zeichen rechts. */
-.gw-repositories { display: flex; flex-direction: column; min-height: 0; }
-.gw-repositories > header { display: flex; align-items: center; justify-content: space-between; height: 36px; flex: 0 0 36px; padding: 0 4px 0 10px; }
-.gw-repositories > header > span { color: #8fa0ba; font: 600 var(--type-micro)/1.4 var(--font-ui, var(--body)); letter-spacing: .08em; text-transform: uppercase; }
-.gw-repositories > header .gw-icon-button { width: 26px; height: 26px; min-height: 26px; color: #8fa0ba; background: transparent; border-color: transparent; }
-.gw-repositories > header .gw-icon-button:hover:not(:disabled) { color: #dce6ff; background: #ffffff0d; }
-.gw-repo-list { position: relative; min-height: 0; flex: 1; overflow-y: auto; padding: 2px 0 18px; scrollbar-width: thin; scrollbar-color: #ffffff1f transparent; -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); mask-image: linear-gradient(#000 calc(100% - 18px), transparent); }
-.gw-repo { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; margin: 0 0 1px; text-align: left; color: #c7d4e8; background: transparent; border: 0; border-radius: 7px; font: 500 var(--type-caption)/1.3 var(--font-ui, var(--body)); cursor: pointer; }
-.gw-repo:hover { background: #ffffff08; }
-.gw-repo.active { background: #2a3b5a; color: #e2eaff; }
-.gw-repo-overview { margin-bottom: 6px; }
-.gw-repo-icon { width: 16px; flex: 0 0 16px; display: grid; place-items: center; color: #869ab8; font-size: 13px; }
-.gw-repo.active .gw-repo-icon { color: #aac0ff; }
-.gw-repo-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gw-marks { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.gw-marks small { color: #8fa0ba; font-size: var(--type-micro); }
-.gw-mark { font: 600 var(--type-micro)/1 var(--mono); }
-.gw-mark i { font-size: 11px; }
-.gw-mark.dirty { color: #e6b45f; }
-.gw-mark.ahead { color: #9fb4ff; }
-.gw-mark.behind { color: #f19a9a; }
-.gw-mark.conflict { color: #ff9b9b; }
-.gw-mark.clean { color: #6f839f; }
+/* Felder */
+.gw-search { display: flex; align-items: center; gap: 9px; height: 36px; flex: 0 0 36px; padding: 0 12px; border: 1px solid var(--l-line); border-radius: 11px; background: var(--l-well); color: var(--l-quiet); cursor: text; transition: border-color .16s, box-shadow .2s; }
+.gw-search:focus-within { border-color: var(--l-line-strong); box-shadow: 0 0 0 4px rgba(255, 255, 255, .07); }
+.gw-search > i { font-size: 12px; }
+.gw-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: none; color: var(--l-ink); font: 13px/1 var(--font-ui); }
+.gw-search input::placeholder, .gw-field input::placeholder, .gw-composer input::placeholder, .gw-composer textarea::placeholder { color: var(--l-quiet); }
+.gw-field input, .gw-field select, .gw-summary-field input, .gw-composer textarea, .gw-commit-file-select select { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--l-line); border-radius: 11px; background: var(--l-well); color: var(--l-ink); font: 13px/1.4 var(--font-ui); outline: 0; transition: border-color .16s, box-shadow .2s; }
+.gw-field input:focus, .gw-field select:focus, .gw-summary-field input:focus, .gw-composer textarea:focus, .gw-commit-file-select select:focus { border-color: var(--l-line-strong); box-shadow: 0 0 0 4px rgba(255, 255, 255, .07); }
+.gw-field input[readonly] { color: var(--l-muted); }
+.gw-field { display: grid; gap: 7px; margin-bottom: 16px; }
+/* Kästchen und Auswahlpunkte: neutral, das Häkchen ist weißes Licht. */
+:is(.git-page, .gw-dialog) input:is([type="checkbox"], [type="radio"]) { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; flex: 0 0 16px; margin: 0; display: inline-grid; place-content: center; border: 1px solid var(--l-line-strong); border-radius: 5px; background: var(--l-well); cursor: pointer; transition: background .15s, border-color .15s; }
+:is(.git-page, .gw-dialog) input[type="radio"] { border-radius: 50%; }
+:is(.git-page, .gw-dialog) input:is([type="checkbox"], [type="radio"]):hover:not(:disabled) { border-color: rgba(255, 255, 255, .6); }
+:is(.git-page, .gw-dialog) input:is([type="checkbox"], [type="radio"]):checked { border-color: rgba(255, 255, 255, .6); background: var(--l-active); }
+:is(.git-page, .gw-dialog) input[type="checkbox"]:checked::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--l-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:is(.git-page, .gw-dialog) input[type="radio"]:checked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--l-ink); }
+:is(.git-page, .gw-dialog) input:is([type="checkbox"], [type="radio"]):disabled { opacity: .45; cursor: default; }
 
-/* Header: repository · branch · sync */
-/* Kopfzeile eines Repositorys: Brotkrumen, Ansichten, Sync-Schritt und Menü in einer Zeile. */
-.gw-bar { position: relative; z-index: 6; display: flex; align-items: center; gap: 12px; min-height: 54px; flex: 0 0 auto; padding: 8px 12px; border-bottom: 1px solid var(--gw-border); background: var(--gw-surface); }
-.gw-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.gw-seg-wrap { position: relative; display: flex; min-width: 0; }
-.gw-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 280px; height: 34px; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--gw-ink); font: 500 var(--type-body)/1 var(--body); cursor: pointer; }
-.gw-crumb strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.gw-crumb > i:first-child { color: var(--gw-muted); font-size: 13px; }
-.gw-crumb > i:last-child { color: var(--gw-muted); font-size: 9px; }
-.gw-crumb:hover,.gw-crumb.open { background: var(--gw-surface-2); border-color: var(--gw-border); }
-.gw-crumb-sep { color: var(--gw-border); font-size: 18px; font-weight: 300; }
-.gw-segtabs { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--gw-border); border-radius: 9px; background: var(--gw-surface-2); }
-.gw-segtabs .gw-button { min-height: 28px; padding: 0 11px; gap: 6px; border: 0; background: transparent; box-shadow: none; color: var(--gw-muted); font-size: var(--type-caption); }
-.gw-segtabs .gw-button.active { background: var(--gw-surface); color: var(--gw-ink); box-shadow: 0 1px 2px #17202c24; }
-.gw-segtabs .gw-button b { padding: 0 6px; border-radius: 5px; background: var(--gw-border); color: var(--gw-muted); font-size: var(--type-micro); font-weight: 600; }
-.gw-segtabs .gw-button.active b { background: var(--gw-accent-soft); color: var(--gw-accent-dark); }
-.gw-segtab-extra { display: flex; align-items: center; margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--gw-border); }
-.gw-segtab-extra .gw-icon-button { width: 24px; min-height: 24px; border: 0; background: transparent; font-size: var(--type-micro); }
-.gw-bar-spacer { flex: 1; }
-.gw-bar-sync { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.gw-bar-hint { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--gw-muted); font-size: var(--type-micro); text-overflow: ellipsis; white-space: nowrap; }
-.gw-bar-action { min-height: 32px; gap: 7px; font-weight: 600; }
-.gw-bar-state { display: inline-flex; align-items: center; gap: 7px; color: var(--gw-muted); font-size: var(--type-caption); }
-.gw-bar-sync.tone-danger .gw-bar-state { color: #b42323; }
-
-/* Popovers */
-.gw-popover { position: absolute; top: calc(100% + 6px); left: 10px; width: min(440px, calc(100vw - 40px)); display: flex; flex-direction: column; max-height: min(540px, 70vh); overflow: hidden; background: #fff; color: var(--gw-ink); border: 1px solid #d6dce8; border-radius: 12px; box-shadow: 0 24px 60px -18px #14203970, 0 2px 6px #14203914; z-index: 40; animation: gw-pop .14s ease-out; }
-@media (prefers-reduced-motion: reduce) {
-  .gw-popover { animation: none; }
-}
-
-.gw-popover .gw-search { margin: 10px 10px 4px; flex: 0 0 34px; height: 34px; }
-.gw-popover-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 6px; }
-.gw-popover footer { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-top: 1px solid #eef1f6; background: #fafbfd; }
-.gw-menu-label { margin: 8px 10px 3px; font: 600 10.5px/1.4 var(--body); letter-spacing: .06em; text-transform: uppercase; color: #8797b0; }
-.gw-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 7px; }
-.gw-menu-row:hover { background: #f2f5fb; }
-.gw-menu-row.current { background: #f7f9fd; }
-.gw-menu-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; text-align: left; color: var(--gw-ink); cursor: pointer; font: var(--type-caption)/1.4 var(--body); }
-.gw-menu-main:disabled { cursor: default; }
-.gw-menu-main:hover:not(:disabled) { background: #eef1f8; }
-.gw-menu-main > i { width: 16px; flex: 0 0 16px; color: #8797b0; text-align: center; font-size: var(--type-caption); }
-.gw-menu-row.current .gw-menu-main > i { color: var(--gw-blue); }
-.gw-menu-main > span { flex: 1; min-width: 0; }
-.gw-menu-main strong { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gw-menu-main strong.gw-mono { font-size: var(--type-caption); }
-.gw-menu-main span small { display: block; color: #7b8798; font-size: var(--type-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gw-menu-main > small { color: #8797b0; font-size: var(--type-micro); white-space: nowrap; font-family: var(--mono); }
-.gw-menu-main kbd { font: 500 10.5px/1.5 var(--mono); padding: 0 5px; border: 1px solid #c9d2f5; border-radius: 4px; background: #fff; color: #3f52b5; }
-.gw-menu-create { margin-bottom: 4px; background: var(--gw-soft); border: 1px dashed #9fb0ea; color: var(--gw-blue); }
-.gw-menu-create strong,.gw-menu-create > i { color: var(--gw-blue); }
-.gw-menu-row > .gw-link { visibility: hidden; flex: 0 0 auto; margin-right: 4px; }
-.gw-menu-row:hover > .gw-link,.gw-menu-row:focus-within > .gw-link { visibility: visible; }
-.gw-popover-more { left: auto; right: 0; width: 300px; padding: 4px 6px 8px; }
-.gw-popover-repo .gw-menu-row { padding-right: 4px; }
-.gw-popover .gw-list-empty { padding: 18px 10px; }
-
-/* Guidance strip */
-.gw-guide { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; padding: 9px 18px; border-bottom: 1px solid; font-size: var(--type-caption); line-height: 1.5; }
-.gw-guide > i { font-size: 15px; flex: 0 0 auto; }
-.gw-guide p { flex: 1; min-width: 0; margin: 0; }
-.gw-guide strong { font-weight: 600; }
-.gw-guide .gw-status { vertical-align: -4px; width: 16px; height: 16px; flex-basis: 16px; font-size: 9.5px; }
-.gw-guide-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-.gw-guide-actions .gw-icon-button { width: 26px; min-height: 26px; flex-basis: 26px; color: inherit; opacity: .6; }
-.gw-guide-actions .gw-icon-button:hover:not(:disabled) { opacity: 1; background: #ffffff66; border-color: transparent; color: inherit; }
-.gw-guide.tone-ok { background: #e8f6ee; border-color: #cfe9da; color: #1e6b45; }
-.gw-guide.tone-info { background: #e9edfb; border-color: #cfd8f5; color: #34489f; }
-.gw-guide.tone-warn { background: #fdf3e1; border-color: #f1dcb0; color: #8a5a0e; }
-.gw-guide.tone-danger { background: #fde7e7; border-color: #f3c4c4; color: #8f1f1f; }
-.gw-guide.tone-neutral { background: #eef1f6; border-color: #dde3ec; color: #41506a; }
-
-/* Tabs */
-
-.gw-more-wrap { position: relative; display: flex; }
-.gw-more.open { background: var(--gw-surface-2); color: var(--gw-ink); }
-.gw-more-wrap .gw-popover { top: calc(100% + 4px); }
-
-.gw-view { min-height: 0; flex: 1; overflow: auto; }
-.gw-changes,.gw-history { display: grid; grid-template-columns: 340px minmax(0,1fr); height: 100%; min-height: 0; }
-.gw-change-list { min-height: 0; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--gw-border); background: #fff; }
-.gw-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; flex: 0 0 auto; padding: 6px 8px 4px 14px; }
-.gw-select-all { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--gw-ink); font-size: var(--type-caption); cursor: pointer; }
-.gw-select-all strong { font-weight: 600; white-space: nowrap; }
-.gw-select-all small { color: #8797b0; font-size: var(--type-micro); white-space: nowrap; }
-.gw-select-all input,.gw-file > input { width: 15px; height: 15px; flex: 0 0 15px; margin: 0; accent-color: var(--gw-blue); cursor: pointer; }
-.gw-change-list > .gw-search { margin: 2px 10px 6px; }
-.gw-change-switch { display: flex; margin: 10px 12px 8px; padding: 3px; background: #eff2f6; border-radius: 6px; }
-.gw-change-switch .gw-button { min-height: 29px; padding: 4px 7px; flex: 1; font-size: var(--type-micro); color: #8b95a4; background: transparent; border: 1px solid transparent; }
-.gw-change-switch .active { background: #fff; color: #4d628f; box-shadow: 0 1px 3px #2035570c; border-color: #e5eaf0; }
-.gw-change-switch b { padding: 0 4px; color: #7386a3; background: transparent; }
-.gw-file-list-actions { min-height: 34px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; color: #939eae; font-size: var(--type-micro); }
-.gw-advanced-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-bottom: 1px solid #e3e8f2; background: #f7f9fd; font-size: var(--type-micro); color: #5a6a84; flex: 0 0 auto; }
-.gw-advanced-note > span { display: flex; align-items: center; gap: 7px; font-weight: 600; }
-.gw-files { min-height: 40px; flex: 1; overflow: auto; padding: 0 6px 6px; }
-.gw-file-group-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 9px 8px 3px; border: 0; background: transparent; color: #7b8798; font: 600 10.5px/1.4 var(--body); letter-spacing: .05em; text-transform: uppercase; text-align: left; cursor: pointer; }
-.gw-file-group-head > i { width: 10px; font-size: 9px; }
-.gw-file-group-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-micro)/1.4 var(--mono); text-transform: none; letter-spacing: 0; }
-.gw-file-group-head b { padding: 0 5px; border-radius: 4px; background: #eef1f6; font-weight: 500; letter-spacing: 0; }
-.gw-file { position: relative; display: flex; align-items: center; gap: 2px; min-height: 38px; padding: 0 4px 0 9px; border-radius: 7px; }
-.gw-file:hover { background: #f3f6fb; }
-.gw-file.active { background: var(--gw-accent-soft); box-shadow: inset 3px 0 var(--gw-accent); }
-.gw-file.conflict.active { background: #fde5e5; box-shadow: inset 3px 0 #b42323; }
-.gw-file > button[data-gw="file"] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 7px 6px; text-align: left; color: var(--gw-ink); background: transparent; border: 0; cursor: pointer; }
-.gw-file-name { min-width: 0; flex: 1; }
-.gw-file-name strong { display: block; font: 500 var(--type-caption)/1.4 var(--body); color: var(--gw-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gw-file.excluded .gw-file-name strong { color: #8b97aa; font-weight: 400; }
-.gw-file.excluded .gw-file-stats,.gw-file.excluded .gw-status { opacity: .5; }
-.gw-file-name small { display: block; color: #8291a5; font: var(--type-micro)/1.4 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gw-file-stats { display: flex; gap: 6px; flex: 0 0 auto; font: var(--type-micro)/1 var(--mono); white-space: nowrap; }
-.gw-file-stats b { color: #1e7a4d; font-weight: 500; }
-.gw-file-stats s { color: #b42323; text-decoration: none; }
-.gw-file-stats em { color: #8797b0; font-style: normal; }
-.gw-file-actions { display: flex; gap: 1px; flex: 0 0 auto; opacity: 0; transition: opacity .12s; }
-.gw-file:hover .gw-file-actions,.gw-file:focus-within .gw-file-actions,.gw-file-actions:has(.gw-visible) { opacity: 1; }
-.gw-file-actions .gw-icon-button { width: 26px; min-height: 26px; flex-basis: 26px; font-size: var(--type-micro); }
-.gw-list-empty { padding: 24px 14px; text-align: center; color: #76859a; font-size: var(--type-micro); }
-.gw-list-empty > i { display: block; margin-bottom: 12px; color: #a2b1c9; font-size: 20px; }
-.gw-list-empty strong { display: block; font-weight: 500; color: #738199; font-size: var(--type-caption); }
-.gw-list-empty span { display: block; margin-top: 6px; font-size: var(--type-micro); }
-
-/* Composer */
-.gw-composer { flex: 0 0 auto; padding: 12px 14px; border-top: 1px solid var(--gw-border); background: var(--gw-surface-2); }
-.gw-composer-heading { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: var(--type-micro); color: #687993; }
-.gw-composer-heading > span { display: flex; align-items: center; gap: 7px; font-weight: 600; }
-.gw-composer-heading small { color: #97a3b4; font-size: var(--type-micro); }
-.gw-composer-row { display: flex; gap: 10px; align-items: flex-start; }
-.gw-composer-row .gw-avatar { width: 30px; height: 30px; flex-basis: 30px; margin-top: 5px; font-size: 12px; }
-.gw-composer-fields { flex: 1; min-width: 0; }
-.gw-summary-field { position: relative; }
-.gw-summary-field input,.gw-composer textarea { width: 100%; color: var(--gw-ink); padding: 9px 11px; background: #fff; border: 1px solid #d9e0ea; border-radius: 7px; font: var(--type-body)/1.5 var(--body); }
-.gw-summary-field input { height: 40px; padding-right: 36px; font-weight: 500; }
-.gw-summary-field input:focus,.gw-composer textarea:focus { outline: 0; border-color: #7d93e6; box-shadow: 0 0 0 3px #5470d926; }
-.gw-summary-field .gw-icon-button { position: absolute; right: 4px; top: 5px; color: #8198c3; }
-.gw-summary-meter { position: relative; height: 3px; margin: 7px 44px 0 1px; border-radius: 2px; background: #e3e8f2; }
-.gw-summary-meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: #2f8f6a; transition: width .1s, background .2s; }
-.gw-summary-meter.long i { background: #c98a1e; }
-.gw-summary-meter.over i { background: #b42323; }
-.gw-summary-meter span { position: absolute; right: -44px; top: -6px; font: var(--type-micro)/1.3 var(--mono); color: #8797b0; }
-.gw-summary-meter.over span { color: #b42323; }
-.gw-composer textarea { display: block; min-height: 46px; max-height: 160px; margin-top: 8px; resize: vertical; font-size: var(--type-caption); }
-.gw-composer input::placeholder,.gw-composer textarea::placeholder { color: #8492a7; }
-.gw-composer-options { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 9px 0 9px 40px; font-size: var(--type-micro); color: #74849b; }
-.gw-composer-options label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-.gw-composer-options input { width: 13px; height: 13px; margin: 0; accent-color: var(--gw-blue); }
-.gw-commit-submit { display: flex; width: 100%; min-height: 38px; gap: 8px; font-size: var(--type-caption); font-weight: 600; }
-.gw-commit-submit span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gw-commit-submit kbd { font: 500 10.5px/1.5 var(--mono); padding: 0 5px; border: 1px solid #ffffff55; border-radius: 4px; background: #ffffff22; color: #fff; }
-.gw-commit-submit:disabled { opacity: 1; color: #7b8798; background: #e6eaf2; border-color: #e6eaf2; box-shadow: none; }
-.gw-commit-submit:disabled kbd { color: #8797b0; background: #fff; border-color: #d5dbe7; }
-.gw-identity { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 8px; color: #7a8ba5; font-size: var(--type-micro); }
-.gw-identity .gw-link { font-size: var(--type-micro); padding: 0; min-height: 15px; }
-
-/* Operation mode */
-.gw-operation-panel { display: grid; gap: 8px; flex: 0 0 auto; padding: 14px; border-top: 1px solid #f3c4c4; background: #fff5f5; }
-.gw-operation-panel header { display: flex; align-items: center; gap: 10px; color: #8f1f1f; }
-.gw-operation-panel header > i { font-size: 16px; }
-.gw-operation-panel header strong { display: block; font-weight: 600; font-size: var(--type-caption); }
-.gw-operation-panel header span { display: block; font-size: var(--type-micro); color: #a54e57; }
-.gw-operation-panel p { margin: 0; font-size: var(--type-micro); line-height: 1.6; color: #6b5a5a; }
-.gw-operation-panel small { text-align: center; font-size: var(--type-micro); color: #8f7b7b; line-height: 1.5; }
-.gw-operation-panel .gw-commit-submit:disabled { background: #f6dede; border-color: #f6dede; color: #a54e57; }
-.gw-conflict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 0 auto; padding: 9px 14px; background: #fde7e7; border-bottom: 1px solid #f3c4c4; color: #8f1f1f; font-size: var(--type-micro); }
-.gw-conflict-bar > i { font-size: 14px; }
-.gw-conflict-bar > span { flex: 1; min-width: 180px; }
-
-/* Diff */
-.gw-diff,.gw-history-detail { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
-.gw-diff-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; min-height: 48px; flex: 0 0 auto; padding: 8px 14px; border-bottom: 1px solid var(--gw-border); background: #fbfcfe; }
-.gw-diff-header > div { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.gw-diff-header > div:first-child { flex: 1; }
-.gw-diff-header strong { color: #405270; font: 500 var(--type-caption)/1.4 var(--mono); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.gw-diff-stats { display: flex; gap: 8px; margin-left: 3px; font: var(--type-micro)/1.5 var(--mono); white-space: nowrap; }
-.gw-diff-stats b:first-child { color: #1e7a4d; font-weight: 500; }
-.gw-diff-stats b:last-child { color: #b42323; font-weight: 500; }
-.gw-diff-header .gw-button { min-height: 26px; }
-.gw-diff-header .gw-icon-button { width: 26px; flex-basis: 26px; }
-.gw-diff-content { flex: 1; min-height: 0; overflow: auto; background: #fff; }
-.gw-patch { padding: 0 0 14px; min-width: max-content; }
-.gw-patch .diff-line { display: grid; grid-template-columns: 43px 43px minmax(0,1fr); font: var(--type-micro)/23px var(--mono); color: #53637c; border: 0; }
-.gw-patch .diff-line > span { padding: 0 10px 0 4px; min-width: 0; color: #94a1b5; text-align: right; border-right: 1px solid #edf0f5; font: inherit; user-select: none; }
-.gw-patch .diff-line > code { padding: 0 16px; display: block; white-space: pre; font: inherit; }
-.gw-patch .diff-line.hunk { background: #f0f4fd; color: #8b9bb9; min-height: 28px; line-height: 28px; border-top: 1px solid #e7edf8; border-bottom: 1px solid #e7edf8; }
-.gw-patch .diff-line.addition { background: #edf8f1; color: #3b7050; }
-.gw-patch .diff-line.addition > span { background: #e4f1e9; color: #98b9a5; border-color: #dcece2; }
-.gw-patch .diff-line.deletion { background: #fdf0f0; color: #99515a; }
-.gw-patch .diff-line.deletion > span { background: #f8e7e7; color: #cca4a6; border-color: #f1dbdc; }
-.gw-patch .diff-line.meta { color: #7e8ca3; background: #fdfdfe; }
-.gw-patch.wrap { min-width: 0; }
-.gw-patch.wrap .diff-line > code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.gw-hunk > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 15px; background: #fafbfe; color: #7b8da7; font-size: var(--type-micro); border-bottom: 1px solid #ebeff6; }
-.gw-hunk > header .gw-link { min-height: 22px; font-size: var(--type-micro); color: #647fba; }
-.gw-diff-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto; min-height: 33px; padding: 4px 14px; border-top: 1px solid var(--gw-border); color: #7d8ca3; }
-.gw-empty { min-height: 240px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 35px; text-align: center; }
-.gw-empty-icon { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 18px; color: #7f98c9; background: #f1f5fc; border: 1px solid #e8eef8; border-radius: 18px; font-size: 22px; }
-.gw-empty h3 { margin: 0; color: #425572; font-size: 17px; letter-spacing: -.2px; font-weight: 600; }
-.gw-empty p { max-width: 400px; color: #748299; font-size: var(--type-caption); line-height: 1.7; margin: 10px 0 18px; }
-.gw-empty .gw-button { font-size: var(--type-micro); }
-.gw-empty .gw-button + .gw-button { margin-left: 6px; }
-
-/* Status bar, notices */
-.gw-notice,.gw-resource-error { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; margin: 0; padding: 9px 16px; background: #f0f7f3; border-bottom: 1px solid #e0eee5; color: #638a73; font-size: var(--type-micro); }
-.gw-notice > span,.gw-resource-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.gw-notice .gw-icon-button { min-height: 22px; height: 22px; }
-.gw-notice.error,.gw-resource-error { color: #a54e57; background: #fff3f4; border-color: #f2dde0; }
-.gw-notice.progress { color: var(--gw-muted); background: var(--gw-surface-2); border-color: var(--gw-border); }
-.gw-notice.progress strong { color: var(--gw-ink); font-weight: 600; white-space: nowrap; }
+/* Hinweise und Meldungen: getönte Streifen statt Balken. */
+.gw-guide, .gw-notice, .gw-resource-error { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; margin: 0 16px 10px; padding: 9px 10px 9px 16px; border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--tone) 8%, transparent); color: var(--l-text); font-size: 13px; line-height: 1.5; }
+.gw-guide > i, .gw-notice > i, .gw-resource-error > i { flex: none; color: var(--tone-ink); font-size: 14px; }
+.gw-guide p { min-width: 0; flex: 1; margin: 0; text-wrap: pretty; }
+.gw-guide strong { color: var(--l-ink); font-weight: 600; }
+.gw-guide-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.gw-notice { --tone: var(--l-run); --tone-ink: var(--l-run-ink); }
+.gw-notice.error, .gw-resource-error { --tone: var(--l-error); --tone-ink: var(--l-error-ink); }
+.gw-notice.progress { --tone: var(--l-muted); --tone-ink: var(--l-text); }
+.gw-notice.progress:first-child { margin-top: 14px; }
+.gw-notice.progress strong { color: var(--l-ink); font-weight: 600; white-space: nowrap; }
+.gw-notice > span, .gw-resource-error > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.gw-notice b { color: var(--l-ink); font-weight: 600; }
+.gw-notice .wb-btn.icon { width: 28px; min-height: 28px; }
+.gw-resource-error { margin: 8px; }
+.gw-limit { margin: 0; padding: 10px 16px; border-top: 1px solid color-mix(in srgb, var(--l-dirty) 30%, transparent); background: color-mix(in srgb, var(--l-dirty) 9%, transparent); color: var(--l-dirty-ink); font-size: 12px; }
 
 /* Fortschritt von Fetch, Pull, Push und Klonen: Balken mit Abschnitt, Prozent, Menge und Geschwindigkeit. */
-.gw-progress { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--gw-muted); font-size: var(--type-micro); }
-.gw-progress-track { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: var(--gw-border); }
-.gw-progress-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--gw-blue); transition: width .25s linear; }
+.gw-progress { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--l-muted); font-size: 12px; }
+.gw-progress-track { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, .1); }
+.gw-progress-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--l-light); box-shadow: 0 0 10px rgba(255, 255, 255, .6); transition: width .25s linear; }
 .gw-progress.indeterminate .gw-progress-track i { width: 35% !important; animation: gw-progress 1.2s ease-in-out infinite; }
 .gw-progress-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gw-bar-sync .gw-progress { width: clamp(150px, 22vw, 280px); }
-.gw-board-progress { margin-top: -4px; }
+.gw-notice .gw-progress { flex: 1; }
 
-/* History */
-.gw-history-list { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--gw-border); background: #fff; padding-top: 12px; }
-.gw-history-all { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; color: #7d899a; font-size: var(--type-micro); border-bottom: 1px solid var(--gw-border); }
-.gw-history-all input { accent-color: var(--gw-blue); margin: 0; }
-.gw-commits { min-height: 0; flex: 1; overflow: auto; }
-.gw-history-row { display: flex; width: 100%; min-height: 62px; gap: 10px; padding: 11px 14px 11px 12px; text-align: left; border: 0; border-bottom: 1px solid #edf0f5; background: transparent; color: #738299; cursor: pointer; }
-.gw-history-row:hover { background: #f7f9fd; }
-.gw-history-row.active { background: var(--gw-accent-soft); box-shadow: inset 3px 0 var(--gw-accent); }
-.gw-history-pending { color: #7b8798; background: #fafbfd; }
-.gw-history-pending strong { font-style: italic; font-weight: 400 !important; }
-.gw-graph-node { position: relative; flex: 0 0 24px; display: flex; justify-content: center; padding-top: 1px; }
-.gw-graph-node::after { content: ""; position: absolute; width: 2px; background: #e0e8f7; top: 26px; bottom: -14px; left: 11px; }
-.gw-history-row:last-child .gw-graph-node::after { display: none; }
-.gw-graph-node.merge .gw-avatar { background: #9b7fd4; }
-.gw-graph-node.pending { color: #8797b0; font-size: var(--type-caption); padding-top: 4px; }
-.gw-graph-node.pending::after { border-left: 2px dashed #d5dbe7; background: transparent; width: 0; }
-.gw-history-row > span:last-child { flex: 1; min-width: 0; }
-.gw-history-row strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #3f4f6c; font-weight: 500; line-height: 1.45; }
-.gw-history-row small { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 5px; color: #8191a9; }
-.gw-history-row code { color: #778db6; font: var(--type-micro)/1.5 var(--mono); }
-.gw-ref { font-style: normal; font: 600 10.5px/1.5 var(--mono); padding: 0 6px; border-radius: 4px; background: var(--gw-soft); color: #3f52b5; }
-.gw-ref.merge { background: #f1e8fb; color: #7b4aa5; font-family: var(--body); }
-.gw-history-more { border: 0; border-top: 1px solid var(--gw-border); border-radius: 0; min-height: 36px; color: #859bca; font-size: var(--type-micro); }
-.gw-commit-detail-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--gw-border); background: #fff; }
-.gw-commit-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #7f91ad; font-size: var(--type-micro); }
-.gw-hash { padding: 2px 6px; background: #f3f6fc; border: 0; border-radius: 4px; color: #647fae; font: var(--type-micro)/1.5 var(--mono); cursor: pointer; }
-.gw-commit-detail-header h3 { margin: 10px 0 6px; font-size: 19px; line-height: 1.4; color: #2f4363; font-weight: 600; letter-spacing: -.2px; overflow-wrap: anywhere; }
-.gw-commit-body { white-space: pre-wrap; font: var(--type-caption)/1.7 var(--body); color: #5f6f88; max-height: 150px; overflow: auto; margin: 6px 0 0; }
-.gw-inline-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
-.gw-inline-actions .gw-button { font-size: var(--type-micro); color: #7186aa; min-height: 29px; }
-.gw-commit-file-select { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 9px 17px; border-bottom: 1px solid var(--gw-border); background: #fafbfd; color: #7d899a; font-size: var(--type-micro); }
-.gw-commit-file-select select { max-width: 70%; padding: 5px 8px; color: #667d9f; border: 1px solid #e3e8f2; border-radius: 5px; background: #fff; font: var(--type-micro)/1.4 var(--mono); }
-.gw-badge { padding: 2px 6px; margin-left: 6px; background: #edf2fe; color: #8b9fd0; border-radius: 4px; font: var(--type-micro)/1.5 var(--body); }
+/* Leere Zustände */
+.gw-empty { min-height: 240px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px; text-align: center; }
+.gw-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 18px; border: 1px solid var(--l-line); border-radius: 17px; background: var(--l-fill); color: var(--l-ink); font-size: 20px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.gw-empty h3 { margin: 0; color: var(--l-ink); font: 600 18px/1.3 var(--font-ui); letter-spacing: -.01em; }
+.gw-empty p { max-width: 44ch; margin: 8px 0 18px; color: var(--l-muted); font-size: 13px; line-height: 1.6; }
+.gw-empty .wb-btn + .wb-btn { margin-left: 8px; }
+.gw-list-empty { margin: 0; padding: 24px 14px; color: var(--l-muted); font-size: 13px; text-align: center; }
+.gw-list-empty > i { display: block; margin-bottom: 12px; color: var(--l-quiet); font-size: 18px; }
+.gw-list-empty strong { display: block; color: var(--l-text); font-weight: 560; }
+.gw-list-empty span { display: block; margin-top: 4px; }
 
-/* Overview */
-.gw-overview { min-height: 100%; display: grid; gap: 16px; align-content: start; padding: 18px 20px 28px; background: var(--gw-surface-2); }
-/* Übersicht als Board: eine Karte pro Repository mit Zustand, Aktivität der letzten 30 Tage und der fälligen Aktion. */
-.gw-board-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--gw-border); background: var(--gw-surface); }
-.gw-board-filters { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--gw-border); border-radius: 9px; background: var(--gw-surface-2); }
-.gw-board-filters .gw-filter { min-height: 28px; padding: 0 10px; border: 0; background: transparent; box-shadow: none; color: var(--gw-muted); font-size: var(--type-caption); }
-.gw-board-filters .gw-filter b { margin-left: 5px; color: var(--gw-muted); font-size: var(--type-micro); font-weight: 600; font-variant-numeric: tabular-nums; }
-.gw-board-filters .gw-filter.active { background: var(--gw-surface); color: var(--gw-ink); box-shadow: 0 1px 2px #17202c24; }
-.gw-board-filters .gw-filter.active b { color: var(--gw-blue); }
-.gw-board-fetched { margin-left: auto; color: var(--gw-muted); font-size: var(--type-micro); }
-.gw-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-.gw-board-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px 12px; background: var(--gw-surface); border: 1px solid var(--gw-border); border-radius: 10px; }
-.gw-board-card > header { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.gw-board-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--gw-border); }
-.gw-board-card.tone-ok .gw-board-dot { background: #31bda7; }
-.gw-board-card.tone-warn .gw-board-dot { background: #d99228; }
-.gw-board-card.tone-info .gw-board-dot { background: var(--gw-blue); }
-.gw-board-card.tone-danger .gw-board-dot { background: #d65555; }
-.gw-board-name { min-width: 0; flex: 1; padding: 0; border: 0; background: none; color: var(--gw-ink); font: 600 var(--type-body)/1.3 var(--body); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.gw-board-name:hover { color: var(--gw-blue); }
-.gw-board-name:focus-visible { outline: 2px solid var(--gw-blue); outline-offset: 2px; border-radius: 3px; }
-.gw-board-chips { display: flex; gap: 4px; flex: none; }
-.gw-board-meta { display: flex; align-items: baseline; gap: 8px; margin-top: -4px; color: var(--gw-muted); }
-.gw-board-meta code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-micro)/1.4 var(--mono); }
-.gw-board-meta small { flex: none; font-size: var(--type-micro); font-variant-numeric: tabular-nums; }
-.gw-spark { display: block; width: 100%; height: 32px; }
-.gw-spark rect { fill: var(--gw-border); }
-.gw-spark rect.on { fill: var(--gw-muted); opacity: .45; }
-.gw-spark rect.recent { fill: var(--gw-blue); }
-.gw-board-commit { margin: 0; color: var(--gw-ink); font-size: var(--type-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gw-board-card > footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--gw-border); color: var(--gw-muted); font-size: var(--type-micro); }
-.gw-board-gh { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: -4px; font-size: var(--type-micro); }
-.gw-board-gh a { display: inline-flex; align-items: center; gap: 5px; color: var(--gw-muted); text-decoration: none; }
-.gw-board-gh a:hover { color: var(--gw-blue); }
-.gw-board-gh .gw-gh-pulls { color: var(--gw-blue); font-weight: 600; }
-.gw-gh-ci.success i { color: #1e7a4d; }
-.gw-gh-ci.failure { color: #b42323; font-weight: 600; }
-.gw-gh-ci.running i { color: #9a6612; }
-.gw-board-card > footer > span:first-child { margin-right: auto; }
-.gw-board-card > footer .gw-button { min-height: 28px; font-size: var(--type-micro); }
-.gw-board-card > footer .gw-board-stale { padding: 0 6px; color: var(--gw-muted); }
-.gw-board-card > footer .gw-board-stale:hover:not(:disabled) { color: var(--gw-blue); }
-/* Aufräumen im Branches-Tab */
-.gw-cleanup > header h4 { display: flex; align-items: center; gap: 8px; }
-.gw-cleanup-row { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 9px 16px; border-top: 1px solid var(--gw-border); cursor: pointer; }
-.gw-cleanup-row input { margin: 0; accent-color: var(--gw-blue); }
-.gw-cleanup-row > small { color: var(--gw-muted); font-size: var(--type-micro); white-space: nowrap; }
-.gw-cleanup-row .gw-warn-text { color: #9a6612; }
-.gw-cleanup > footer { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--gw-border); }
-.gw-board-card.stale { background: var(--gw-surface-2); }
-.gw-board-card.stale .gw-board-name,.gw-board-card.stale .gw-board-commit { color: var(--gw-muted); }
-.gw-board-nogit { align-items: center; justify-content: center; gap: 6px; min-height: 190px; text-align: center; border-style: dashed; background: transparent; color: var(--gw-muted); }
-.gw-board-nogit strong { color: var(--gw-ink); font-size: var(--type-body); }
-.gw-board-nogit small { font-size: var(--type-micro); }
-.gw-board-nogit .gw-button { margin-top: 6px; }
-.gw-board-nogit-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--gw-surface-2); color: var(--gw-muted); }
-.gw-overview-foot { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--type-micro); color: #7b8798; }
-.gw-overview .gw-list-empty { padding: 30px; }
+/* ───── Repositories auf dem Rand des Planeten ───── */
+/* Jedes Repository ist sein Symbol; layoutDock schiebt es auf den Bogen, beim Scrollen wandern sie am Rand entlang. */
+.sidebar-git-repositories { height: 100%; }
+.gw-dock { position: relative; height: 100%; }
+.wb-btn.gw-dock-all { position: absolute; z-index: 1; left: 34px; top: 6px; border-radius: 999px; }
+.gw-dock-list { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; overflow: hidden auto; padding: 66px 0 60px; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 40px, #000 70px, #000 calc(100% - 60px), transparent); mask-image: linear-gradient(180deg, transparent 40px, #000 70px, #000 calc(100% - 60px), transparent); }
+.gw-dock-list::-webkit-scrollbar { display: none; }
+.gw-dock-item { position: relative; flex: none; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer; }
+.gw-dock-item .launcher-icon { transition: transform .3s var(--l-ease), opacity .2s; }
+.gw-dock-item:hover .launcher-icon { transform: scale(1.1); }
+.gw-dock-item.clean .launcher-icon { opacity: .46; }
+.gw-dock-item.clean:hover .launcher-icon, .gw-dock-item.active .launcher-icon { opacity: 1; }
+.gw-dock-item.active { box-shadow: 0 0 0 2px var(--l-light), 0 0 28px rgba(255, 255, 255, .45); }
+.gw-dock-item:focus-visible { outline: 2px solid rgba(255, 255, 255, .78); outline-offset: 2px; }
+.gw-dock-item .launcher-dot, .gw-dock-item .launcher-ring, .gw-need-icon .launcher-dot, .gw-need-icon .launcher-ring, .gw-calm-name .launcher-dot, .gw-calm-name .launcher-ring { display: none; }
+.gw-dock-mark { position: absolute; right: 1px; bottom: 1px; width: 13px; height: 13px; border: 2px solid var(--l-night); border-radius: 50%; background: var(--l-dirty); box-shadow: 0 0 9px var(--l-dirty); }
+.gw-dock-mark.ahead { background: var(--l-ahead); box-shadow: 0 0 9px var(--l-ahead); }
+.gw-dock-mark.behind { background: var(--l-light); box-shadow: 0 0 9px rgba(255, 255, 255, .8); }
+.gw-dock-mark.conflict { background: var(--l-error); box-shadow: 0 0 9px var(--l-error); }
+/* Die Leine vom gewählten Repository zum Stand des Remotes am Faden. */
+.gw-dock-leash { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.gw-dock-leash path { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1.5; }
 
-/* Management views (branches, stashes, tags, repository) */
-.gw-management { padding: 24px 28px 35px; min-height: 100%; background: var(--gw-surface-2); }
-.gw-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 20px; }
-.gw-section-heading h3 { margin: 0; font: 600 var(--type-section)/1.4 var(--body); letter-spacing: -.4px; color: #2f4363; }
-.gw-section-heading p { margin: 5px 0 0; color: #74839c; font-size: var(--type-caption); }
-.gw-management-search { max-width: 330px; margin: 0 0 18px; }
-.gw-card { margin-bottom: 18px; border: 1px solid #e2e8f1; border-radius: 9px; background: #fff; overflow: hidden; }
-.gw-card > header { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 50px; padding: 10px 17px; border-bottom: 1px solid #eaf0f7; }
-.gw-card h4 { margin: 0; color: #3f5576; font-weight: 600; }
-.gw-card h4 > i { margin-right: 7px; color: #9bafd1; }
-.gw-card > header > span { color: #798ba5; font-size: var(--type-micro); }
-.gw-card > header p { color: #75859e; font-size: var(--type-micro); margin: 4px 0 0; }
-.gw-card-note { padding: 18px 17px; margin: 0; color: #718099; font-size: var(--type-micro); line-height: 1.8; }
-.gw-branch-row,.gw-stash-row,.gw-tag-row,.gw-remote-row { display: flex; align-items: center; gap: 12px; padding: 13px 17px; border-bottom: 1px solid #edf1f7; }
-.gw-card > article:last-child { border-bottom: 0; }
-.gw-branch-glyph { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; background: #f5f7fc; color: #a3b3cf; border-radius: 8px; }
-.gw-branch-glyph.current { background: #edf2fe; color: #5470d9; }
-.gw-row-copy { flex: 1; min-width: 0; }
-.gw-row-copy strong { display: block; font-weight: 500; color: #3f5170; overflow-wrap: anywhere; }
-.gw-row-copy small { display: block; color: #7888a0; margin-top: 3px; }
-.gw-row-copy code { display: block; font: var(--type-micro)/1.6 var(--mono); color: #7386a4; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gw-row-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.gw-row-actions .gw-button { min-height: 28px; font-size: var(--type-micro); }
-.gw-row-actions .gw-icon-button { min-height: 28px; width: 28px; flex-basis: 28px; }
-.gw-comparison { max-height: 600px; overflow: auto; }
-.gw-settings-grid { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 18px; align-items: start; }
-.gw-settings-grid .gw-card { margin-bottom: 0; }
-.gw-settings-form { padding: 17px; }
-.gw-settings-form > strong { font-size: var(--type-caption); color: #5a6f92; }
-.gw-settings-form > p { font-size: var(--type-micro); color: #7487a4; line-height: 1.8; }
-.gw-field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 17px; }
-.gw-field > span { font-size: var(--type-micro); font-weight: 500; color: #617a9d; }
-.gw-field input,.gw-field select { width: 100%; padding: 9px 11px; border: 1px solid #dae3f0; border-radius: 6px; background: white; color: #46546a; font: var(--type-caption)/1.5 var(--body); }
-.gw-field input::placeholder { color: #8a9bb4; }
-.gw-activity > div { display: flex; align-items: flex-start; gap: 8px; padding: 12px 15px; font-size: var(--type-micro); color: #6f8f7d; border-bottom: 1px solid #f0f3f8; }
-.gw-activity span { flex: 1; }
-.gw-activity time { color: #b5c1d2; white-space: nowrap; }
-.gw-activity .error { color: #a5565b; }
-.gw-limit { padding: 14px; color: #a49b84; background: #fffcf5; font-size: var(--type-micro); }
+/* ───── Kopfzeile des Repositorys ───── */
+.gw-bar { position: relative; z-index: 6; display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-height: 56px; padding: 0 0 12px; }
+.gw-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gw-seg-wrap { position: relative; display: flex; min-width: 0; }
+.gw-crumb { display: inline-flex; align-items: center; gap: 9px; min-width: 0; max-width: 460px; height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--l-ink); cursor: pointer; transition: background .16s; }
+.gw-crumb:hover, .gw-crumb.open { background: var(--l-hover); }
+.gw-crumb strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
+.gw-crumb > i { color: var(--l-quiet); font-size: 10px; }
+.gw-crumb-repo { margin-left: -10px; font: 300 32px/1.2 var(--font-ui); letter-spacing: -.03em; }
+.gw-crumb-branch { height: 34px; padding: 0 13px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-fill); }
+.gw-crumb-branch strong { font: 500 13px/1.3 var(--mono); }
+.gw-bar-spacer { flex: 1; }
+.gw-places { display: flex; gap: 2px; }
+.wb-btn.gw-place { min-height: 36px; padding: 0 12px; border-radius: 999px; color: var(--l-muted); }
+.wb-btn.gw-place.active { background: var(--l-active); color: var(--l-ink); }
+.gw-more-wrap { position: relative; display: flex; }
+.wb-btn.gw-more { width: 40px; min-height: 40px; }
+.wb-btn.gw-more.open { background: var(--l-active); color: var(--l-ink); }
+.gw-repo:focus-visible, .gw-file > button:focus-visible, .gw-file-group-head:focus-visible, .gw-commit:focus-visible, .gw-work-head:focus-visible, .gw-crumb:focus-visible, .gw-need-name:focus-visible, .gw-calm-name:focus-visible { outline: 2px solid rgba(255, 255, 255, .78); outline-offset: -2px; }
 
-/* GitHub section inside the add dialog */
-.gw-github { margin-bottom: 4px; border: 1px solid #e1e8f3; border-radius: 9px; overflow: hidden; background: #fff; }
-.gw-github > header { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid #eef1f6; background: #fafbfd; color: #3f5170; font-size: var(--type-caption); }
-.gw-github > header > i { color: #5470d9; }
-.gw-github > header strong { font-weight: 600; }
-.gw-github > header small { flex: 1; color: #7b8798; font-size: var(--type-micro); }
-.gw-github > .gw-search { margin: 8px 8px 4px; height: 32px; }
-.gw-github-list { max-height: 240px; overflow: auto; padding: 2px 6px 6px; }
-.gw-github-list .gw-menu-row { width: 100%; }
-.gw-github-list .gw-menu-main > small { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
-.gw-github-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 10px; color: #718099; font-size: var(--type-micro); line-height: 1.6; }
-.gw-github-note > i { color: #8797b0; flex: 0 0 auto; }
-.gw-dialog .gw-dialog-divider:first-of-type { margin-top: 18px; }
+/* ───── Der Faden: Arbeitskopie, was noch bei dir liegt, Stand des Remotes, Verlauf ───── */
+/* Die Strangstücke der Blöcke stehen bei x = 20px, genau wie Bahn 0 der Commit-Zeilen (LANE_X in git-workspace.js). */
+.gw-thread { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.gw-thread-scroll { min-height: 0; flex: 1; overflow: hidden auto; padding: 4px 0 60px; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 60px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 60px), transparent); }
+.gw-thread-scroll::-webkit-scrollbar { display: none; }
+.gw-work, .gw-thread-cap, .gw-origin, .gw-thread-tools { position: relative; }
+.gw-work::before, .gw-thread-cap::before, .gw-origin::before, .gw-thread-tools::before { content: ""; position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, .75); }
+.gw-work::before { top: 24px; background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .5) 0 3px, transparent 3px 8px); }
+.gw-work.ahead::before, .gw-thread-cap::before { background: repeating-linear-gradient(180deg, var(--l-ahead) 0 3px, transparent 3px 8px); }
+.gw-work.dirty::before { background: repeating-linear-gradient(180deg, var(--l-dirty) 0 3px, transparent 3px 8px); }
+.gw-node { position: absolute; left: 20px; top: 50%; width: 13px; height: 13px; border-radius: 50%; transform: translate(-50%, -50%); }
+.gw-node.work { border: 2px solid var(--l-quiet); background: var(--l-night); }
+.gw-work.dirty .gw-node.work { border-color: var(--l-dirty); box-shadow: 0 0 14px rgba(255, 181, 71, .8); }
+.gw-node.origin { z-index: 1; width: 21px; height: 21px; border: 5px solid var(--l-night); background: var(--l-light); box-shadow: 0 0 0 1.5px var(--l-light), 0 0 22px rgba(255, 255, 255, .8); }
+.gw-work-head { position: relative; display: flex; align-items: baseline; gap: 9px; width: 100%; min-height: 46px; padding: 12px 10px 12px 44px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.gw-work-head strong { color: var(--l-ink); font: 600 15px/1.3 var(--font-ui); }
+.gw-work-head small { color: var(--l-muted); font-size: 12.5px; }
+.gw-work.dirty .gw-work-head small { color: var(--l-dirty-ink); }
+/* Der gewählte Punkt am Faden liegt im Lichtkegel, wie das gewählte Projekt in der Liste. */
+.gw-work-head.active, .gw-commit.active { background: linear-gradient(90deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .04) 62%, transparent); }
+.gw-work-head:hover:not(.active), .gw-commit:hover:not(.active) { background: linear-gradient(90deg, rgba(255, 255, 255, .06), transparent 80%); }
+.gw-work-body { padding: 2px 0 16px 44px; }
+/* Am Faden steht das Commit-Feld frei: ohne Karte, ohne Avatar. */
+.gw-work-body .gw-composer { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.gw-work-body .gw-operation-panel { margin: 0; }
+.gw-work-body .gw-composer-row .gw-avatar, .gw-work-body .gw-composer-heading > span { display: none; }
+.gw-work-body .gw-composer-heading { margin-bottom: 6px; }
+.gw-work-body .gw-composer-options { padding-left: 2px; }
+.gw-work-body .gw-commit-submit { border-radius: 999px; }
+.gw-thread-cap { padding: 12px 0 6px 44px; color: var(--l-ahead-ink); }
+.gw-origin { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 0 8px 44px; }
+.gw-origin-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.gw-origin-text strong { overflow: hidden; color: var(--l-ink); font: 500 13.5px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-origin-text small { color: var(--l-muted); font-size: 11.5px; line-height: 1.4; }
+.wb-btn.gw-sync { flex: none; border-radius: 999px; }
+.gw-thread-tools { display: flex; align-items: center; gap: 10px; padding: 2px 0 10px 44px; }
+.gw-thread-tools .gw-search { min-width: 0; flex: 1; height: 32px; flex-basis: 0; border-radius: 999px; }
+.gw-history-all { display: flex; align-items: center; gap: 6px; flex: none; color: var(--l-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.gw-commit { display: flex; align-items: center; width: 100%; height: 56px; padding: 0 10px 0 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.gw-commit-text { min-width: 0; flex: 1; }
+.gw-commit-text strong, .gw-commit-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-commit-text strong { color: var(--l-text); font: 540 13.5px/1.4 var(--font-ui); }
+.gw-commit:hover strong, .gw-commit.active strong { color: var(--l-ink); }
+.gw-commit-text small { color: var(--l-muted); font-size: 11.5px; line-height: 1.4; }
+.gw-commit-text code { font: 11.5px/1.4 var(--mono); }
+.gw-commits .gw-list-empty { padding-left: 44px; text-align: left; }
+.wb-btn.gw-history-more { margin: 10px 0 0 44px; border-radius: 999px; }
+/* Bahnen: der Hauptfaden weiß, lokale Commits blau und gestrichelt, Nebenfäden in den Farben der Lichtfäden. */
+.gw-lanes { flex: none; overflow: visible; }
+.gw-lanes .main { color: rgba(255, 255, 255, .78); }
+.gw-lanes .ahead { color: var(--l-ahead); }
+.gw-lanes .side1 { color: #5fd4ff; }
+.gw-lanes .side2 { color: #ff7ad9; }
+.gw-lanes .side3 { color: #ffc66b; }
+.gw-lanes .side4 { color: #3ee6b4; }
+.gw-lanes path { fill: none; stroke: currentColor; stroke-width: 2; }
+.gw-lanes path.ahead { stroke-dasharray: 3 5; }
+.gw-lanes circle { fill: currentColor; filter: drop-shadow(0 0 5px currentColor); }
+.gw-lanes circle.main { color: var(--l-light); }
+.gw-lanes circle.merge { fill: var(--l-night); stroke: currentColor; stroke-width: 2; }
+.gw-commit.active .gw-lanes circle { stroke: rgba(255, 255, 255, .28); stroke-width: 8; paint-order: stroke; }
 
-/* Dialog */
-.gw-dialog { width: min(550px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: 0; color: #405473; border: 1px solid #dce4f0; background: #fff; border-radius: 12px; box-shadow: 0 24px 90px #18294530; }
-.gw-dialog::backdrop { background: #14203965; backdrop-filter: blur(3px); }
-.gw-dialog header { display: flex; align-items: flex-start; gap: 13px; padding: 24px 24px 20px; border-bottom: 1px solid #e9eef6; }
-.gw-dialog header > div { flex: 1; }
-.gw-dialog h2 { font: 600 18px/1.4 var(--body); margin: 1px 0 7px; color: #2f4363; }
-.gw-dialog header p { font-size: var(--type-caption); line-height: 1.7; color: #6f819d; margin: 0; }
-.gw-modal-glyph { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 9px; background: #edf2ff; color: #829cce; }
-.gw-modal-glyph.danger { background: #fcf0f1; color: #bf8a92; }
-.gw-dialog-body { padding: 23px 26px 6px; }
-.gw-dialog-body:has(> .gw-dialog-error:only-child[hidden]) { padding: 0; }
-.gw-dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 17px 24px; background: #fafbfd; border-top: 1px solid #e9eef6; }
-.gw-dialog footer .gw-button { min-height: 35px; }
-.gw-dialog-error { padding: 10px 12px; background: #fff2f3; border-radius: 6px; color: #ae6d77; font-size: var(--type-caption); line-height: 1.7; }
-.gw-choice { display: flex; align-items: flex-start; gap: 10px; padding: 14px 15px; margin-bottom: 12px; border: 1px solid #e1e8f3; border-radius: 7px; cursor: pointer; }
-.gw-choice:has(input:checked) { background: #f7f9ff; border-color: #c3d1f0; }
-.gw-choice input { accent-color: #5374d3; margin-top: 2px; }
-.gw-choice strong { display: block; font-size: var(--type-caption); font-weight: 600; color: #3f5170; }
-.gw-choice small { display: block; margin-top: 5px; color: #7788a3; font-size: var(--type-micro); line-height: 1.7; }
-.gw-confirm-target { display: block; padding: 13px; background: #f6f8fc; border: 1px solid #e5ebf6; border-radius: 6px; font: var(--type-micro)/1.7 var(--mono); color: #6c83a8; overflow-wrap: anywhere; margin-bottom: 16px; }
-.gw-warning { color: #9a6612; font-size: var(--type-caption); line-height: 1.7; padding-bottom: 6px; }
-/* Fortschritt von „Alle holen“: Gesamtbalken, dann laufende, neue, fehlgeschlagene und aktuelle Repositories. */
-.gw-fetch-dialog { width: min(640px,calc(100vw - 32px)); overflow: hidden; display: none; flex-direction: column; }
-.gw-fetch-dialog[open] { display: flex; }
-.gw-fetch-dialog > header { border-bottom: 0; padding-bottom: 14px; }
-.gw-fetch-overall { padding: 0 24px 16px; border-bottom: 1px solid #e9eef6; }
-.gw-fetch-overall .gw-progress-track { height: 6px; border-radius: 3px; }
-.gw-fetch-body { flex: 1 1 auto; min-height: 120px; max-height: min(58dvh,560px); overflow: auto; padding: 4px 24px 18px; }
-.gw-fetch-section h3 { margin: 16px 0 8px; color: #7b8798; font: 600 var(--type-micro)/1.4 var(--body); letter-spacing: .06em; text-transform: uppercase; }
-.gw-fetch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.gw-fetch-row { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; align-items: center; gap: 4px 10px; padding: 9px 12px; border-radius: 8px; background: #f6f8fc; font-size: var(--type-caption); }
-.gw-fetch-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f4363; font-weight: 600; }
-.gw-fetch-glyph { color: #8a99b3; text-align: center; }
-.gw-fetch-row.tone-ok .gw-fetch-glyph { color: #1e7a4d; }
-.gw-fetch-row.tone-info .gw-fetch-glyph { color: #3f52b5; }
-.gw-fetch-row.tone-warn { background: #fdf6e8; }
-.gw-fetch-row.tone-danger { background: #fff2f3; }
-.gw-fetch-row.tone-danger .gw-fetch-glyph,.gw-fetch-row.tone-danger .gw-fetch-detail { color: #ae4b57; }
-.gw-fetch-actions { display: flex; align-items: center; gap: 6px; }
-.gw-fetch-actions small { color: #8a96a8; font-size: var(--type-micro); font-variant-numeric: tabular-nums; margin-right: 2px; }
-.gw-fetch-detail { grid-column: 2 / -1; min-width: 0; color: #6f819d; font-size: var(--type-micro); line-height: 1.6; overflow-wrap: anywhere; }
-.gw-fetch-changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.gw-fetch-changes i { width: 14px; color: #8a99b3; font-size: 10px; }
-.gw-fetch-changes b { color: #405473; font-weight: 600; }
-.gw-fetch-current { margin-top: 16px; border-radius: 8px; background: #f3f8f5; }
-.gw-fetch-current summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 10px 12px; color: #1e6b45; font-size: var(--type-caption); font-weight: 600; cursor: pointer; }
-.gw-fetch-current summary small { color: #6f8f7e; font-weight: 400; font-size: var(--type-micro); }
-.gw-fetch-names { list-style: none; margin: 0; padding: 0 12px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
-.gw-fetch-names button { padding: 3px 9px; border: 1px solid #d6e8dd; border-radius: 999px; background: #fff; color: #405473; font: inherit; font-size: var(--type-micro); cursor: pointer; }
-.gw-fetch-names button:hover { border-color: #a9cdb8; color: #1e6b45; }
-.gw-fetch-waiting { margin: 16px 0 0; color: #8a96a8; font-size: var(--type-caption); }
-@media (max-width: 520px) {
-  .gw-fetch-row { grid-template-columns: 18px minmax(0,1fr); }
-  .gw-fetch-actions { grid-column: 2; justify-content: flex-start; }
-}
+/* ───── Aufklappmenüs ───── */
+.gw-popover { position: absolute; z-index: 40; top: calc(100% + 8px); left: 0; width: min(440px, calc(100vw - 40px)); max-height: min(560px, 70vh); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--l-line); border-radius: 18px; background: var(--l-glass-solid); color: var(--l-text); box-shadow: 0 40px 100px -28px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .1); animation: gw-pop .16s ease-out; }
+.gw-popover .gw-search { margin: 10px 10px 4px; }
+.gw-popover-list { min-height: 0; flex: 1; overflow: auto; padding: 4px 6px 8px; scrollbar-width: thin; }
+.gw-popover footer { display: flex; justify-content: space-between; gap: 8px; padding: 8px; border-top: 1px solid var(--l-hair); }
+.gw-popover .gw-list-empty { padding: 18px 10px; }
+.gw-popover-more { left: auto; right: 0; width: 310px; max-height: min(780px, calc(100dvh - 180px)); padding: 0 6px 8px; overflow-y: auto; scrollbar-width: thin; }
+.gw-popover-more .gw-menu-main { min-height: 36px; }
+.gw-menu-label { margin: 14px 10px 5px; }
+.gw-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 11px; transition: background .15s; }
+button.gw-menu-row { width: 100%; }
+.gw-menu-row:hover:not(:disabled), .gw-menu-row:focus-within { background: var(--l-hover); }
+.gw-popover .gw-menu-row.current { background: var(--l-active); box-shadow: inset 0 0 0 1px var(--l-line); }
+.gw-menu-main { min-width: 0; flex: 1; display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 11px; background: none; color: var(--l-text); font: 13px/1.35 var(--font-ui); text-align: left; cursor: pointer; }
+.gw-menu-main:disabled { opacity: .45; cursor: default; }
+.gw-menu-row.current .gw-menu-main:disabled { opacity: 1; }
+.gw-menu-main > i { width: 16px; flex: 0 0 16px; color: var(--l-muted); font-size: 13px; text-align: center; }
+.gw-popover .gw-menu-row.current .gw-menu-main > i, .gw-popover .gw-menu-row.current > i { color: var(--l-ink); }
+.gw-menu-main > span:not(.gw-chip) { min-width: 0; flex: 1; }
+.gw-menu-main strong { display: block; overflow: hidden; color: var(--l-ink); font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
+.gw-menu-main span small { display: block; overflow: hidden; color: var(--l-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.gw-menu-main > small { flex: none; color: var(--l-quiet); font: 12px/1 var(--mono); white-space: nowrap; }
+.gw-menu-create { margin-bottom: 4px; border: 1px dashed var(--l-line-strong); background: var(--l-fill); }
+.gw-menu-row > .gw-link { flex: none; margin-right: 6px; visibility: hidden; }
+.gw-menu-row:hover > .gw-link, .gw-menu-row:focus-within > .gw-link { visibility: visible; }
 
-.gw-dialog-divider { color: #718099; font-size: var(--type-micro); margin: 25px 0 13px; padding-top: 18px; border-top: 1px solid #e8eef7; }
-.gw-init-list { display: grid; gap: 7px; padding-bottom: 15px; }
-.gw-init-list .gw-button { justify-content: flex-start; }
-.gw-dialog-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
-.gw-dialog-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; background: #f6f8fc; border-radius: 6px; font-size: var(--type-caption); }
-.gw-dialog-list small { color: #7b8798; font-size: var(--type-micro); white-space: nowrap; }
+/* ───── Änderungen: Dateien, Commit, Diff ───── */
+.gw-changes { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 18px; height: 100%; min-height: 0; }
+.gw-history { display: flex; height: 100%; min-height: 0; }
+.gw-history-detail { flex: 1; }
+.gw-change-list { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.gw-list-head, .gw-advanced-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; min-height: 40px; padding: 0 0 4px 10px; }
+.gw-select-all { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.gw-select-all strong { white-space: nowrap; }
+.gw-select-all small { color: var(--l-quiet); font-size: 12px; white-space: nowrap; }
+.gw-change-list > .gw-search { margin: 0 0 8px; }
+.gw-advanced-note > span { display: flex; align-items: center; gap: 8px; }
+.gw-change-switch { flex: 0 0 auto; margin: 0 0 6px; }
+.gw-change-switch .wb-btn { flex: 1; }
+.gw-file-list-actions { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; min-height: 34px; padding: 0 0 0 10px; color: var(--l-quiet); font-size: 12px; }
 
-/* Responsive */
-@media (min-width: 1700px) {
-  .gw-changes,.gw-history { grid-template-columns: 380px minmax(0,1fr); }
-}
+/* Dateien: Zeilen ohne Kasten, Ordner als leise Zwischenzeile. */
+.gw-files { min-height: 48px; flex: 1; overflow: auto; margin-right: -8px; padding-right: 8px; scrollbar-width: thin; }
+.gw-file-group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; margin-top: 6px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--l-quiet); text-align: left; cursor: pointer; transition: color .15s; }
+.gw-file-group:first-child .gw-file-group-head { margin-top: 0; }
+.gw-file-group-head:hover { color: var(--l-text); }
+.gw-file-group-head > i { width: 12px; font-size: 9px; }
+.gw-file-group-head span { min-width: 0; flex: 1; overflow: hidden; font: 12px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-file-group-head b { font: 500 12px/1 var(--font-ui); }
+.gw-file { display: flex; align-items: center; min-height: 34px; padding: 0 4px 0 10px; border-radius: 10px; transition: background .15s; }
+.gw-file:hover { background: var(--l-hover); }
+.gw-file.active { background: var(--l-active); box-shadow: inset 0 0 0 1px var(--l-line); }
+.gw-file.conflict.active { background: color-mix(in srgb, var(--l-error) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--l-error) 45%, transparent); }
+.gw-file > button[data-gw="file"] { min-width: 0; min-height: 34px; flex: 1; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.gw-file-name { min-width: 0; flex: 1; }
+.gw-file-name strong { display: block; overflow: hidden; color: var(--l-ink); font: 450 13px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-file-name small { display: block; overflow: hidden; color: var(--l-quiet); font: 12px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-file.excluded .gw-file-name strong { color: var(--l-quiet); }
+.gw-file.excluded .gw-file-stats, .gw-file.excluded .gw-status { opacity: .5; }
+.gw-file-stats, .gw-diff-stats { display: flex; gap: 7px; flex: none; font: 12px/1 var(--mono); white-space: nowrap; }
+.gw-file-stats b, .gw-diff-stats b:first-child { color: var(--l-run-ink); font-weight: 500; }
+.gw-file-stats s, .gw-diff-stats b:last-child { color: var(--l-error-ink); font-weight: 500; text-decoration: none; }
+.gw-file-stats em { color: var(--l-quiet); font-style: normal; }
+.gw-file-actions { display: flex; flex: none; opacity: 0; transition: opacity .15s; }
+.gw-file:hover .gw-file-actions, .gw-file:focus-within .gw-file-actions, .gw-file-actions:has(.gw-visible) { opacity: 1; }
+.gw-file-actions .wb-btn { width: 26px; min-height: 26px; border-radius: 8px; font-size: 12px; }
 
-@media (max-width: 1300px) {
-  .gw-changes,.gw-history { grid-template-columns: 300px minmax(0,1fr); }
+/* Commit als Karte unter der Liste. */
+.gw-composer, .gw-operation-panel { flex: 0 0 auto; margin-top: 12px; padding: 14px; border: 1px solid var(--l-hair); border-radius: 16px; background: var(--l-fill); }
+.gw-composer-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.gw-composer-heading > span { display: flex; align-items: center; gap: 8px; }
+.gw-composer-heading small { color: var(--l-quiet); font-size: 12px; }
+.gw-composer-row { display: flex; align-items: flex-start; gap: 10px; }
+.gw-composer-row .gw-avatar { width: 30px; height: 30px; flex-basis: 30px; margin-top: 5px; }
+.gw-composer-fields { min-width: 0; flex: 1; }
+.gw-summary-field { position: relative; }
+.gw-summary-field input { padding-right: 40px; font-size: 14px; font-weight: 520; }
+.gw-summary-field .wb-btn { position: absolute; top: 5px; right: 5px; width: 30px; min-height: 30px; border-radius: 8px; }
+.gw-summary-meter { position: relative; height: 3px; margin: 8px 54px 0 1px; border-radius: 2px; background: rgba(255, 255, 255, .1); }
+.gw-summary-meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--l-run); transition: width .1s, background .2s; }
+.gw-summary-meter.long i { background: var(--l-dirty); }
+.gw-summary-meter.over i { background: var(--l-error); }
+.gw-summary-meter span { position: absolute; top: -7px; right: -54px; color: var(--l-quiet); font: 12px/1.3 var(--mono); }
+.gw-summary-meter.over span { color: var(--l-error-ink); }
+.gw-composer textarea { display: block; min-height: 56px; max-height: 160px; margin-top: 8px; padding: 9px 12px; line-height: 1.5; resize: vertical; }
+.gw-composer-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 0 12px 40px; color: var(--l-muted); font-size: 12px; }
+.gw-composer-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.wb-btn.gw-commit-submit { display: flex; width: 100%; min-height: 44px; gap: 9px; font-size: 14px; font-weight: 600; }
+.gw-commit-submit span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-commit-submit kbd { border-color: rgba(0, 0, 0, .22); background: rgba(0, 0, 0, .06); color: rgba(11, 12, 16, .72); }
+/* Gesperrt nennt der Knopf, was fehlt, und muss deshalb lesbar bleiben. */
+.wb-btn.gw-commit-submit:disabled { opacity: 1; border-color: var(--l-line); background: var(--l-fill); color: var(--l-muted); box-shadow: none; }
+.gw-commit-submit:disabled kbd { border-color: var(--l-line); background: var(--l-fill); color: var(--l-quiet); }
+.gw-identity { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 8px; color: var(--l-quiet); font-size: 12px; }
+.gw-identity .wb-btn { min-height: 22px; padding: 0 5px; }
 
-  .gw-management { padding: 22px 20px; }
-  .gw-row-actions { gap: 3px; }
-  .gw-branch-row { flex-wrap: wrap; }
-  .gw-branch-row .gw-row-actions { margin-left: auto; }
-}
+/* Merge, Rebase und Konflikte */
+.gw-operation-panel { display: grid; gap: 10px; border-color: color-mix(in srgb, var(--l-error) 30%, transparent); background: color-mix(in srgb, var(--l-error) 7%, transparent); }
+.gw-operation-panel header { display: flex; align-items: center; gap: 10px; }
+.gw-operation-panel header > i { color: var(--l-error-ink); font-size: 15px; }
+.gw-operation-panel header strong { display: block; color: var(--l-ink); font-size: 13px; font-weight: 600; }
+.gw-operation-panel header span { display: block; color: var(--l-muted); font-size: 12px; }
+.gw-operation-panel p { margin: 0; font-size: 13px; line-height: 1.5; }
+.gw-operation-panel small { color: var(--l-muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.gw-conflict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 0 auto; padding: 10px 12px 10px 16px; border-bottom: 1px solid color-mix(in srgb, var(--l-error) 26%, transparent); background: color-mix(in srgb, var(--l-error) 9%, transparent); font-size: 13px; }
+.gw-conflict-bar > i { color: var(--l-error-ink); font-size: 14px; }
+.gw-conflict-bar > span { min-width: 180px; flex: 1; }
+.gw-conflict-bar strong { color: var(--l-ink); }
 
-@media (max-width: 1100px) {
-  .gw-changes,.gw-history { grid-template-columns: 260px minmax(0,1fr); }
-  .gw-settings-grid { grid-template-columns: 1fr; }
-  .gw-composer { padding: 10px 11px; }
-  .gw-diff-header { padding: 8px 12px; }
-  .gw-popover { left: 0; }
-  .gw-bar-hint { display: none; }
-}
-
-@media (min-width: 761px) and (max-height: 850px) {
-  .gw-composer { padding: 9px 12px 8px; }
-  .gw-composer textarea { min-height: 38px; }
-  .gw-composer-options { padding: 6px 0 6px 40px; }
-  .gw-composer-heading { margin-bottom: 7px; }
-  .gw-identity { margin-top: 5px; }
-  .gw-list-head { min-height: 40px; }
-}
-
-@media (max-width: 760px) {
-  .gw-popover { width: calc(100vw - 48px); }
-  .gw-bar { flex-wrap: wrap; }
-  .gw-crumbs { flex: 1 1 100%; }
-  .gw-bar-spacer { display: none; }
-  .gw-bar-sync { margin-left: auto; }
-  .gw-guide { flex-wrap: wrap; }
-  .gw-guide-actions { margin-left: auto; }
-  .gw-overview { padding: 14px; }
-}
+/* Diff und Commit-Ansicht: eine vertiefte, dunkle Fläche im Glas. */
+.gw-diff, .gw-history-detail, .gw-comparison { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--l-hair); border-radius: 16px; background: var(--l-well); }
+.gw-diff-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; min-height: 50px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--l-hair); }
+.gw-diff-header > div { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.gw-diff-header > div:first-child { flex: 1; gap: 10px; }
+.gw-diff-header strong { overflow: hidden; color: var(--l-ink); font: 500 var(--type-code)/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-diff-content { min-height: 0; flex: 1; overflow: auto; scrollbar-width: thin; }
+.gw-patch { min-width: max-content; padding: 8px 0 14px; }
+.gw-patch.wrap { min-width: 0; }
+.gw-patch.wrap .diff-line { grid-template-columns: 46px 46px minmax(0, 1fr); }
+.gw-patch.wrap .diff-line code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gw-hunk > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px 6px 16px; border-top: 1px solid var(--l-hair); color: var(--l-quiet); font-size: 12px; }
+.gw-hunk:first-child > header { border-top: 0; }
+.gw-hunk .gw-patch { padding: 0 0 8px; }
+.gw-diff-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto; min-height: 40px; padding: 4px 10px 4px 16px; border-top: 1px solid var(--l-hair); color: var(--l-quiet); font-size: 12px; }
 
 /* Ruheansicht: ohne Änderungen eine Meldung und die letzten Commits, kein leeres Commit-Formular. */
-.gw-calm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); min-height: 100%; background: var(--surface); }
-.gw-calm-main { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 36px 32px; border-right: 1px solid var(--line); }
-.gw-calm-main h3 { margin: 4px 0 0; color: var(--ink); font: 600 19px/1.3 var(--font-ui); letter-spacing: -.01em; text-wrap: balance; }
-.gw-calm-main p { max-width: 46ch; margin: 0; color: var(--muted); font-size: var(--type-body); line-height: 1.55; }
-.gw-calm-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
-.gw-calm-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; font-size: 17px; color: var(--muted); background: var(--surface-soft); }
-.gw-calm-icon.tone-ok { color: #1e7a5f; background: #e2f5ee; }
-.gw-calm-icon.tone-accent { color: var(--gw-accent-dark); background: var(--gw-accent-soft); }
-.gw-calm-icon.tone-warn { color: #8a5a0f; background: #fdf3e2; }
-.gw-calm-icon.tone-danger { color: #a93838; background: #fdecec; }
-.gw-calm-history { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px; }
-.gw-calm-history header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; }
-.gw-calm-history header span { color: var(--quiet); font: 600 var(--type-micro)/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.gw-calm { display: grid; align-content: center; min-height: 100%; }
+.gw-calm-main { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 0 80px; }
+.gw-calm-main h3 { margin: 8px 0 0; color: var(--l-ink); font: 600 22px/1.25 var(--font-ui); letter-spacing: -.02em; text-wrap: balance; }
+.gw-calm-main p { max-width: 46ch; margin: 0; color: var(--l-muted); line-height: 1.55; }
+.gw-calm-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; }
+.gw-calm-actions .wb-btn { min-height: 40px; padding: 0 16px; }
+.gw-calm-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent); border-radius: 15px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone-ink); font-size: 18px; }
+.gw-calm-history { min-width: 0; display: flex; flex-direction: column; padding: 26px 20px; }
+.gw-calm-history header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px 10px; }
 .gw-calm-commits { display: flex; flex-direction: column; }
-.gw-calm-commit { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 9px 4px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.gw-calm-commit:last-child { border-bottom: 0; }
-.gw-calm-commit:hover { background: var(--surface-soft); }
-.gw-calm-commit code { color: var(--muted); font: var(--type-caption)/1.4 var(--mono); }
-.gw-calm-commit span { color: var(--ink); font-size: var(--type-body); line-height: 1.4; overflow-wrap: anywhere; }
-.gw-calm-commit small { color: var(--muted); font-size: var(--type-caption); white-space: nowrap; }
-.gw-calm-commit:focus-visible { outline: 2px solid #6683ee; outline-offset: -2px; }
-@media (max-width: 900px) {
-  .gw-calm { grid-template-columns: 1fr; }
-  .gw-calm-main { border-right: 0; border-bottom: 1px solid var(--line); }
+.gw-calm-commit { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 9px 10px; border: 0; border-radius: 11px; background: none; color: var(--l-text); font: inherit; text-align: left; cursor: pointer; transition: background .15s; }
+.gw-calm-commit:hover { background: var(--l-hover); }
+.gw-calm-commit code { color: var(--l-muted); font: 12px/1.4 var(--mono); }
+.gw-calm-commit span { color: var(--l-ink); line-height: 1.4; overflow-wrap: anywhere; }
+.gw-calm-commit small { color: var(--l-quiet); font-size: 12px; white-space: nowrap; }
+
+/* ───── Verlauf: rechts steht der gewählte Commit, die Liste ist der Faden ───── */
+/* Der gewählte Commit: Nachricht und Aktionen stehen frei, nur Dateiauswahl und Diff liegen in der vertieften Fläche. */
+.gw-history-detail { overflow: visible; border: 0; border-radius: 0; background: none; }
+.gw-history-detail > .gw-commit-file-select { border: 1px solid var(--l-hair); border-radius: 16px 16px 0 0; background: var(--l-well); }
+.gw-history-detail > .gw-diff-content { border: 1px solid var(--l-hair); border-top: 0; border-radius: 0 0 16px 16px; background: var(--l-well); }
+.gw-history-detail > .gw-empty { margin: auto; }
+.gw-commit-detail-header { flex: 0 0 auto; padding: 2px 0 18px; }
+.gw-commit-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: var(--l-muted); font-size: 12px; }
+.gw-hash { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-fill); color: var(--l-text); font: 12px/1.5 var(--mono); cursor: pointer; transition: background .16s, border-color .16s, color .16s; }
+.gw-hash:hover { border-color: var(--l-line-strong); background: var(--l-hover); color: var(--l-ink); }
+.gw-hash i { color: var(--l-quiet); font-size: 10px; }
+.gw-commit-detail-header h3 { margin: 12px 0 0; color: var(--l-ink); font: 300 30px/1.15 var(--font-ui); letter-spacing: -.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.gw-commit-body { max-height: 150px; margin: 8px 0 0; overflow: auto; color: var(--l-muted); font: 13px/1.6 var(--font-ui); white-space: pre-wrap; scrollbar-width: thin; }
+.gw-inline-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.gw-commit-file-select { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: 0 0 auto; padding: 8px 10px 8px 20px; border-bottom: 1px solid var(--l-hair); color: var(--l-muted); font-size: 12px; }
+.gw-commit-file-select > span { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.gw-commit-file-select select { width: auto; max-width: 70%; min-height: 32px; border-radius: 9px; font: 12px/1.4 var(--mono); }
+
+/* ───── Übersicht: der Planet ist das Remote ───── */
+/* layoutOverview setzt Einträge und Pillen auf die Bögen. Schmal (.flat) steht alles einfach untereinander. */
+.gw-orbitview { position: fixed; inset: 0; z-index: 1; }
+.gw-needs, .gw-calms { display: contents; }
+.gw-orbits { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gw-orbits circle { fill: none; stroke: rgba(255, 255, 255, .24); stroke-width: 1; stroke-dasharray: 1 7; stroke-linecap: round; }
+.gw-planet { position: absolute; left: 36px; top: 50%; width: clamp(270px, 24vw, 392px); transform: translateY(-50%); }
+.gw-planet h2 { margin: 14px 0 0; color: var(--l-ink); font: 300 clamp(30px, 2.7vw, 42px)/1.08 var(--font-ui); letter-spacing: -.035em; text-wrap: balance; }
+.gw-planet > p.gw-planet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 8px; font-size: 13px; }
+.gw-planet > p:not(.gw-cap) { margin: 16px 0 0; color: var(--l-muted); font-size: 14px; line-height: 1.5; }
+.gw-planet-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.gw-planet-actions .wb-btn { min-height: 44px; padding: 0 18px; border-radius: 999px; }
+.gw-planet .gw-notice { margin: 18px 0 0; }
+.gw-planet-name { position: absolute; color: var(--l-muted); font: 500 12px/1 var(--mono); }
+.gw-lab { position: absolute; transform: translateY(-50%); }
+.gw-lab .launcher-label { margin: 0; }
+
+/* Was dich braucht: Symbol an der Leine, Name, Lage und der eine fällige Schritt. */
+.gw-need { position: absolute; display: flex; align-items: center; gap: 14px; width: 384px; height: 56px; margin: -28px 0 0 -26px; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); }
+.gw-leash { position: absolute; left: 26px; top: 50%; height: 1px; transform-origin: 0 50%; background: linear-gradient(90deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .6)); pointer-events: none; }
+.gw-leash i { position: absolute; top: -4px; width: 9px; height: 9px; border-radius: 50%; }
+.gw-leash .out { background: var(--l-ahead); box-shadow: 0 0 10px var(--l-ahead); }
+.gw-leash .in { background: var(--l-light); box-shadow: 0 0 10px rgba(255, 255, 255, .9); }
+.gw-need.far .gw-leash { display: none; }
+.gw-need-icon { position: relative; flex: none; padding: 0; border: 0; border-radius: 15px; background: none; cursor: pointer; }
+.gw-need-icon .launcher-icon { width: 52px; height: 52px; border-radius: 15px; }
+.gw-need-icon .launcher-icon img { width: 34px; height: 34px; }
+.gw-need-icon .launcher-icon.raster img { width: 100%; height: 100%; }
+.gw-need-icon .launcher-icon.initials { font-size: 18px; }
+.gw-need:not(.tone-neutral) .gw-need-icon { box-shadow: 0 0 0 4px var(--l-night), 0 0 0 5.5px var(--tone), 0 0 26px color-mix(in srgb, var(--tone) 55%, transparent); }
+.gw-need-text { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.gw-need-name { align-self: flex-start; max-width: 100%; padding: 0; overflow: hidden; border: 0; background: none; color: var(--l-ink); font: 600 17px/1.3 var(--font-ui); letter-spacing: -.01em; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.gw-need-name:hover { text-decoration: underline; text-decoration-color: var(--l-line-strong); text-underline-offset: 4px; }
+.gw-need-text small { overflow: hidden; color: var(--l-muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.gw-need-text code { font: 12px/1.4 var(--mono); }
+.gw-need-text small span { color: var(--tone-ink); }
+.gw-need > .wb-btn { flex: none; border-radius: 999px; }
+
+/* Saubere Repositories: klein und ruhig; Einzelheiten und der nächste Schritt erscheinen daneben unter dem Zeiger. */
+.gw-calm-repo { position: absolute; width: 166px; height: 32px; margin-top: -16px; }
+.gw-calm-name { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--l-muted); font: 500 12.5px/1 var(--font-ui); text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); cursor: pointer; }
+.gw-calm-name > span:not(.launcher-icon) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.gw-calm-name .launcher-icon { width: 28px; height: 28px; border-radius: 8px; opacity: .6; box-shadow: none; transition: opacity .2s, transform .3s var(--l-ease); }
+.gw-calm-name .launcher-icon img { width: 18px; height: 18px; }
+.gw-calm-name .launcher-icon.raster img { width: 100%; height: 100%; }
+.gw-calm-name .launcher-icon.initials { font-size: 10.5px; }
+.gw-calm-repo:hover .gw-calm-name, .gw-calm-repo:focus-within .gw-calm-name { color: var(--l-ink); }
+.gw-calm-repo:hover .launcher-icon, .gw-calm-repo:focus-within .launcher-icon { opacity: 1; transform: scale(1.08); }
+.gw-calm-repo.nogit .launcher-icon { filter: grayscale(1); outline: 1px dashed var(--l-line-strong); outline-offset: 2px; }
+.gw-orbitview.icons .gw-calm-repo { width: 34px; }
+.gw-orbitview.icons .gw-calm-name > span:not(.launcher-icon) { display: none; }
+.gw-calm-card { position: absolute; z-index: 5; left: 100%; top: -12px; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 14px 14px 12px; border: 1px solid var(--l-line); border-radius: 18px; background: var(--l-glass-solid); box-shadow: var(--l-glass-shadow); visibility: hidden; opacity: 0; transition: opacity .16s .18s, visibility 0s .18s; }
+.gw-calm-repo:hover .gw-calm-card, .gw-calm-repo:focus-within .gw-calm-card { visibility: visible; opacity: 1; }
+.gw-calm-repo.up .gw-calm-card { top: auto; bottom: -12px; }
+.gw-calm-repo.left .gw-calm-card { left: auto; right: 100%; }
+.gw-calm-card strong { color: var(--l-ink); font: 600 15px/1.3 var(--font-ui); }
+.gw-calm-card code { overflow: hidden; color: var(--l-quiet); font: 12px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-calm-card p { margin: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.gw-calm-card footer { display: flex; align-items: center; gap: 8px; color: var(--l-quiet); font-size: 12px; }
+.gw-calm-card footer > span:first-child { min-width: 0; margin-right: auto; }
+.gw-calm-card footer .wb-btn { flex: none; border-radius: 999px; }
+.gw-spark { display: block; width: 100%; height: 32px; }
+.gw-spark rect { fill: rgba(255, 255, 255, .1); }
+.gw-spark rect.on { fill: rgba(255, 255, 255, .36); }
+.gw-spark rect.recent { fill: var(--l-light); }
+.gw-board-gh { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
+.gw-board-gh a { display: inline-flex; align-items: center; gap: 5px; color: var(--l-muted); text-decoration: none; }
+.gw-board-gh a:hover { color: var(--l-ink); }
+.gw-board-gh .gw-gh-pulls { color: var(--l-ahead-ink); font-weight: 560; }
+.gw-gh-ci.success i { color: var(--l-run); }
+.gw-gh-ci.failure { color: var(--l-error-ink); font-weight: 560; }
+.gw-gh-ci.running i { color: var(--l-dirty); }
+/* Im Dialog „Alle holen“ trägt die fällige Aktion die Farbe ihres Zustands. */
+.gw-fetch-actions .wb-btn.primary { --tone: var(--l-ahead); --tone-ink: var(--l-ahead-ink); border-color: color-mix(in srgb, var(--tone) 36%, transparent); background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--tone-ink); box-shadow: none; }
+.gw-fetch-actions .wb-btn.primary:hover:not(:disabled) { border-color: color-mix(in srgb, var(--tone) 62%, transparent); background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone-ink); }
+
+.gw-orbitview.flat { position: static; display: flex; flex-direction: column; gap: 16px; padding: 8px 0 40px; }
+.gw-orbitview.flat :is(.gw-orbits, .gw-planet-name, .gw-leash) { display: none; }
+.gw-orbitview.flat :is(.gw-planet, .gw-lab, .gw-need, .gw-calm-repo) { position: static; width: auto; margin: 0; transform: none; }
+.gw-orbitview.flat .gw-calm-repo { position: relative; }
+.gw-orbitview.flat .gw-calm-card { display: none; }
+.gw-orbitview.flat .gw-need { height: auto; flex-wrap: wrap; }
+.gw-orbitview.flat .gw-needs { display: flex; flex-direction: column; gap: 18px; }
+.gw-orbitview.flat .gw-calms { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; }
+
+/* ───── Verwaltung: Branches, Stashes, Tags, Repository ───── */
+.gw-management { min-height: 100%; padding: 12px 24px 32px; }
+.gw-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; padding-left: 12px; }
+.gw-section-heading h3 { margin: 0; color: var(--l-ink); font: 600 var(--type-section)/1.3 var(--font-ui); letter-spacing: -.02em; }
+.gw-section-heading p { margin: 4px 0 0; color: var(--l-muted); font-size: 13px; }
+.gw-section-heading > .wb-btn { min-height: 40px; flex: none; padding: 0 16px; }
+.gw-management-search { max-width: 340px; margin-left: 12px; }
+/* Listen stehen ohne Kasten unter ihrer Marke. */
+.gw-card { margin-top: 22px; }
+.gw-card > header { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 30px; padding: 0 4px 6px 12px; }
+.gw-card h4 { display: flex; align-items: center; gap: 8px; }
+.gw-card > header > span { color: var(--l-quiet); font-size: 12px; }
+.gw-card > header p { margin: 4px 0 0; color: var(--l-muted); font-size: 12px; }
+.gw-card-note { margin: 0; padding: 4px 12px 10px; color: var(--l-muted); font-size: 13px; line-height: 1.6; }
+.gw-branch-row, .gw-stash-row, .gw-tag-row, .gw-remote-row { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 12px; transition: background .15s; }
+.gw-branch-row:hover, .gw-stash-row:hover, .gw-tag-row:hover, .gw-remote-row:hover, .gw-cleanup-row:hover { background: var(--l-hover); }
+.gw-branch-glyph { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid var(--l-hair); border-radius: 10px; background: var(--l-fill); color: var(--l-muted); font-size: 13px; }
+.gw-branch-glyph.current { border-color: var(--l-line-strong); background: var(--l-active); color: var(--l-ink); }
+.gw-row-copy { min-width: 0; flex: 1; }
+.gw-row-copy strong { display: block; color: var(--l-ink); font: 520 14px/1.4 var(--font-ui); overflow-wrap: anywhere; }
+.gw-branch-row .gw-row-copy strong, .gw-cleanup-row .gw-row-copy strong { font: 500 13px/1.5 var(--mono); }
+.gw-row-copy small { display: block; margin-top: 1px; color: var(--l-muted); font-size: 12px; }
+.gw-row-copy .gw-warn-text { color: var(--l-dirty-ink); }
+.gw-row-copy code { display: block; margin-top: 2px; overflow: hidden; color: var(--l-muted); font: 12px/1.5 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.gw-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.gw-row-actions .wb-btn { min-height: 30px; padding: 0 11px; border-radius: 9px; font-size: 12px; }
+.gw-row-actions .wb-btn.icon { width: 30px; padding: 0; }
+/* Aufräumen und Vergleich sind eigene Flächen: das eine eine Warnung, das andere ein Diff. */
+.gw-cleanup, .gw-settings-grid .gw-card { padding: 14px 8px 8px; border: 1px solid var(--l-hair); border-radius: 16px; background: var(--l-fill); }
+.gw-cleanup { border-color: color-mix(in srgb, var(--l-dirty) 28%, transparent); background: color-mix(in srgb, var(--l-dirty) 6%, transparent); }
+.gw-cleanup h4 { color: var(--l-dirty-ink); }
+.gw-cleanup-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px 8px 12px; border-radius: 11px; cursor: pointer; transition: background .15s; }
+.gw-cleanup-row > small { color: var(--l-quiet); font-size: 12px; white-space: nowrap; }
+.gw-cleanup > footer { display: flex; justify-content: flex-end; padding: 8px 4px 2px; }
+.gw-comparison { max-height: 600px; overflow: auto; scrollbar-width: thin; }
+.gw-comparison > header { min-height: 50px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--l-hair); }
+.gw-settings-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 22px; }
+.gw-settings-grid .gw-card { margin: 0; }
+.gw-settings-form { padding: 6px 12px 8px; }
+.gw-settings-form > strong { color: var(--l-ink); }
+.gw-settings-form > p { margin: 6px 0 14px; color: var(--l-muted); font-size: 13px; line-height: 1.6; }
+.gw-activity > div { display: flex; align-items: flex-start; gap: 9px; padding: 7px 12px; font-size: 13px; }
+.gw-activity i { margin-top: 3px; color: var(--l-run); }
+.gw-activity .error i { color: var(--l-error); }
+.gw-activity span { flex: 1; }
+.gw-activity time { color: var(--l-quiet); font-size: 12px; white-space: nowrap; }
+
+/* ───── Dialoge ───── */
+.gw-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; overflow: auto; border: 1px solid var(--l-line); border-radius: 22px; background: var(--l-glass-solid); color: var(--l-text); font: var(--type-body)/1.5 var(--font-ui); box-shadow: 0 50px 120px -30px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .1); scrollbar-width: thin; }
+.gw-dialog[open] { animation: gw-pop .3s var(--l-ease); }
+.gw-dialog::backdrop { background: rgba(5, 6, 10, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.gw-dialog > form > header, .gw-fetch-dialog > header { display: flex; align-items: flex-start; gap: 14px; padding: 20px 18px 18px 22px; border-bottom: 1px solid var(--l-hair); }
+.gw-dialog > form > header > div, .gw-fetch-dialog > header > div { min-width: 0; flex: 1; }
+.gw-dialog h2 { margin: 0 0 4px; color: var(--l-ink); font: 600 19px/1.3 var(--font-ui); letter-spacing: -.01em; }
+.gw-dialog h2 + p { margin: 0; color: var(--l-muted); font-size: 13px; line-height: 1.55; }
+.gw-dialog > form > header > .wb-btn, .gw-fetch-dialog > header > .wb-btn { border-radius: 50%; background: var(--l-hover); }
+.gw-dialog > form > header > .wb-btn:hover:not(:disabled), .gw-fetch-dialog > header > .wb-btn:hover:not(:disabled) { background: var(--l-active); }
+.gw-modal-glyph { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border: 1px solid var(--l-line); border-radius: 11px; background: var(--l-fill); color: var(--l-ink); font-size: 14px; }
+.gw-modal-glyph.danger { border-color: color-mix(in srgb, var(--l-error) 36%, transparent); background: color-mix(in srgb, var(--l-error) 12%, transparent); color: var(--l-error-ink); }
+.gw-dialog-body { padding: 20px 22px 6px; }
+.gw-dialog-body:has(> .gw-dialog-error:only-child[hidden]) { padding: 0; }
+.gw-dialog-body:has(> .gw-dialog-error:only-child[hidden]) + footer { border-top: 0; }
+.gw-dialog > form > footer, .gw-fetch-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--l-hair); }
+.gw-dialog > form > footer .wb-btn, .gw-fetch-dialog > footer .wb-btn { min-height: 40px; padding: 0 16px; }
+.gw-dialog-error, .gw-warning { margin: 0 0 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--l-error) 30%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--l-error) 9%, transparent); color: var(--l-error-ink); font-size: 13px; line-height: 1.55; }
+.gw-warning { border-color: color-mix(in srgb, var(--l-dirty) 30%, transparent); background: color-mix(in srgb, var(--l-dirty) 8%, transparent); color: var(--l-dirty-ink); }
+.gw-choice { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--l-hair); border-radius: 13px; background: var(--l-fill); cursor: pointer; transition: background .15s, border-color .15s; }
+.gw-choice:hover { background: var(--l-hover); }
+.gw-choice:has(input:checked) { border-color: var(--l-line-strong); background: var(--l-hover); }
+.gw-choice input { margin-top: 2px; }
+.gw-choice strong { display: block; color: var(--l-ink); font-size: 13px; font-weight: 600; }
+.gw-choice small { display: block; margin-top: 3px; color: var(--l-muted); font-size: 12px; line-height: 1.55; }
+.gw-choice:last-of-type { margin-bottom: 14px; }
+.gw-confirm-target { display: block; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--l-hair); border-radius: 11px; background: var(--l-well); color: var(--l-text); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+.gw-dialog-divider { margin: 20px 0 14px; padding-top: 18px; border-top: 1px solid var(--l-hair); }
+.gw-init-list { display: grid; gap: 6px; padding-bottom: 14px; }
+.gw-init-list .wb-btn { justify-content: flex-start; }
+.gw-dialog-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 4px; }
+.gw-dialog-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 11px; background: var(--l-fill); font-size: 13px; }
+.gw-dialog-list strong { color: var(--l-ink); font-weight: 560; }
+.gw-dialog-list small { color: var(--l-muted); font-size: 12px; white-space: nowrap; }
+
+/* Von GitHub klonen: Liste des angemeldeten Kontos im Dialog „Repository hinzufügen“. */
+.gw-github > header { display: flex; align-items: center; gap: 9px; min-height: 32px; margin-bottom: 8px; }
+.gw-github > header > i { color: var(--l-muted); font-size: 13px; }
+.gw-github > header small { flex: 1; color: var(--l-quiet); font-size: 12px; }
+.gw-github > header .wb-btn { width: 30px; min-height: 30px; }
+.gw-github-list { max-height: 248px; margin: 6px -6px 0; overflow: auto; scrollbar-width: thin; }
+/* Was schon im Workspace liegt, tritt zurück. */
+.gw-github-list .gw-menu-row.current strong { color: var(--l-muted); }
+.gw-github-list .gw-menu-main > small { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.gw-github-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 10px; color: var(--l-muted); font-size: 13px; line-height: 1.55; }
+.gw-github-note > i { flex: none; color: var(--l-quiet); }
+
+/* „Alle holen“: Gesamtbalken, dann laufende, neue, fehlgeschlagene und aktuelle Repositories. */
+.gw-fetch-dialog { width: min(640px, calc(100vw - 32px)); display: none; flex-direction: column; overflow: hidden; }
+.gw-fetch-dialog[open] { display: flex; }
+.gw-fetch-dialog > header { padding-bottom: 14px; border-bottom: 0; }
+.gw-fetch-overall { padding: 0 22px 16px; border-bottom: 1px solid var(--l-hair); }
+.gw-fetch-overall .gw-progress-track { height: 6px; border-radius: 3px; }
+.gw-fetch-body { min-height: 120px; max-height: min(58dvh, 560px); flex: 1 1 auto; overflow: auto; padding: 2px 22px 18px; scrollbar-width: thin; }
+.gw-fetch-section h3 { margin: 18px 0 8px; }
+.gw-fetch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gw-fetch-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 9px 10px 9px 12px; border: 1px solid var(--l-hair); border-radius: 12px; background: var(--l-fill); font-size: 13px; }
+.gw-fetch-row:is(.tone-warn, .tone-danger) { border-color: color-mix(in srgb, var(--tone) 28%, transparent); background: color-mix(in srgb, var(--tone) 7%, transparent); }
+.gw-fetch-row strong { overflow: hidden; color: var(--l-ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.gw-fetch-glyph { color: var(--tone-ink); text-align: center; }
+.gw-fetch-actions { display: flex; align-items: center; gap: 6px; }
+.gw-fetch-actions small { margin-right: 2px; color: var(--l-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gw-fetch-detail { grid-column: 2 / -1; min-width: 0; color: var(--l-muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.gw-fetch-row.tone-danger .gw-fetch-detail { color: var(--l-error-ink); }
+.gw-fetch-changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.gw-fetch-changes i { width: 14px; color: var(--l-quiet); font-size: 10px; }
+.gw-fetch-changes b { color: var(--l-text); font-weight: 600; }
+.gw-fetch-current { margin-top: 18px; border: 1px solid var(--l-hair); border-radius: 12px; background: var(--l-fill); }
+.gw-fetch-current summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 12px; font-size: 13px; font-weight: 560; cursor: pointer; }
+.gw-fetch-current summary > i { color: var(--l-run); }
+.gw-fetch-current summary small { color: var(--l-muted); font-size: 12px; font-weight: 400; }
+.gw-fetch-names { list-style: none; margin: 0; padding: 0 12px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.gw-fetch-names button { padding: 3px 10px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-fill); color: var(--l-text); font: 12px/1.5 var(--font-ui); cursor: pointer; transition: background .16s, border-color .16s, color .16s; }
+.gw-fetch-names button:hover { border-color: var(--l-line-strong); background: var(--l-hover); color: var(--l-ink); }
+.gw-fetch-waiting { margin: 16px 0 0; color: var(--l-muted); font-size: 13px; }
+
+/* ───── Schmaler und niedriger ───── */
+@media (max-width: 1500px) {
+  .gw-shell.repo .gw-main { grid-template-columns: 316px minmax(0, 1fr); gap: 0 20px; }
+  .gw-changes { grid-template-columns: 270px minmax(0, 1fr); }
 }
+@media (max-width: 1300px) {
+  .gw-management { padding: 10px 14px 26px; }
+  .gw-branch-row { flex-wrap: wrap; }
+  .gw-branch-row .gw-row-actions { margin-left: auto; }
+  .gw-places .wb-btn b { display: none; }
+}
+/* Schmal: die Repositories stehen als Reihe über dem Repository, der Planet lässt keinen Platz für den Bogen. */
+@media (max-width: 1180px) {
+  .gw-dock { display: flex; align-items: center; gap: 12px; height: auto; }
+  .wb-btn.gw-dock-all { position: static; flex: none; }
+  .gw-dock-list { flex-direction: row; align-items: center; height: auto; overflow: auto hidden; padding: 6px 2px; -webkit-mask-image: none; mask-image: none; }
+  .gw-dock-leash { display: none; }
+  .gw-settings-grid { grid-template-columns: 1fr; }
+  .gw-changes { grid-template-columns: 240px minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .gw-shell.repo .gw-main { display: flex; flex-direction: column; gap: 14px; }
+  .gw-thread-scroll { max-height: 440px; }
+  .gw-stage { min-height: 520px; }
+}
+/* Niedrige Fenster: das Commit-Formular rückt zusammen, damit die Dateiliste Platz behält.
+   Die Zahl der gewählten Dateien steht dann nur noch über der Liste. */
+@media (min-width: 761px) and (max-height: 850px) {
+  .gw-composer { margin-top: 8px; padding: 10px 12px; }
+  .gw-composer-heading { margin-bottom: 7px; }
 
-.sidebar-git-repositories { flex: 1; min-height: 120px; display: flex; margin: 18px -4px 0; padding-top: 10px; border-top: 1px solid #ffffff0d; }
-.sidebar-git-repositories .gw-repositories { width: 100%; background: transparent; border: 0; }
-.git-page { width: 100%; max-width: none; margin: 0; }
-.gw-shell { display: flex; flex-direction: column; width: 100%; min-width: 0; }
-.gw-main { flex: 1; min-height: 0; }
-
-.gw-button { font-size: var(--type-caption); }
-.gw-icon-button { font-size: var(--type-caption); }
-.gw-diff-header strong { font-size: var(--type-code); }
-.gw-diff-header .gw-button { font-size: var(--type-micro); }
-.gw-diff-footer { font-size: var(--type-micro); flex-wrap: wrap; }
-.gw-diff-footer .gw-link { font-size: var(--type-micro); }
-.gw-patch .diff-line { font-size: var(--type-code); line-height: 25px; min-height: 25px; }
-.gw-patch .diff-line > span,.gw-patch .diff-line.hunk,.gw-patch .diff-line.meta { font-size: var(--type-micro); }
-.gw-patch .diff-line > code { font-size: inherit; }
-.gw-section-heading h3 { font-size: var(--type-section); }
-.gw-row-copy strong,.gw-card h4,.gw-history-row strong { font-size: var(--type-body); }
-.gw-row-copy small,.gw-history-row small,.gw-row-copy code,.gw-history-row code { font-size: var(--type-micro); }
+  .gw-composer textarea { min-height: 40px; }
+  .gw-composer-options { padding: 7px 0 8px 40px; }
+  .gw-identity { margin-top: 5px; }
+}
+/* Handy: Kopfzeile bricht um, Liste und Diff stehen untereinander und die Seite scrollt. */
 @media (max-width: 760px) {
-  .sidebar-git-repositories { margin-top: 15px; min-height: 0; }
-  .sidebar-git-repositories .gw-repo-list { display: flex; overflow-x: auto; padding: 2px 0 4px; gap: 6px; -webkit-mask-image: none; mask-image: none; }
-  .sidebar-git-repositories .gw-repo { flex: 0 0 auto; max-width: 220px; margin: 0; background: #ffffff08; }
-  .gw-changes,.gw-history { display: flex; flex-direction: column; }
-  .gw-files { flex: initial; max-height: 270px; }
-  .gw-change-list { border-right: 0; }
-  .gw-diff { min-height: 330px; max-height: 650px; border-top: 1px solid #e2e7ed; }
+  .gw-bar { flex-wrap: wrap; }
+  .gw-crumbs { flex: 1 1 100%; }
+  .gw-crumb-repo { font-size: 24px; }
+  .gw-guide { flex-wrap: wrap; }
+  .gw-guide-actions { margin-left: auto; }
+  .gw-popover { width: calc(100vw - 48px); }
   .gw-view { overflow: visible; }
-  .gw-shell { min-height: 600px; }
-  .gw-history-list { max-height: 330px; }
+  .gw-changes { display: flex; flex-direction: column; height: auto; }
+  .gw-history { height: auto; }
+  .gw-files { flex: initial; max-height: 270px; }
+  .gw-diff { min-height: 330px; max-height: 650px; }
   .gw-history-detail { min-height: 350px; max-height: 650px; }
 }
-
-#git-page { min-width: 0; }
-/* Die Git-Zentrale trägt einen eigenen Token-Satz auf .git-page und ihrem Dialog, deshalb dort überschreiben. */
-html[data-theme="dark"] .git-page,html[data-theme="dark"] .gw-dialog { --gw-border: #273345; --gw-muted: #9aa8bb; --gw-ink: #e3e9f2; --gw-blue: #7896ff; --gw-soft: #1c2950; --gw-surface: #161e2a; --gw-surface-2: #1b2432; --gw-accent: #ee8650; --gw-accent-dark: #f4a274; --gw-accent-soft: #3a2418; --gw-head: #121a28; --gw-head-ink: #e8edf5; --gw-head-muted: #8d9db6; }
+@media (max-width: 520px) {
+  .gw-fetch-row { grid-template-columns: 18px minmax(0, 1fr); }
+  .gw-fetch-actions { grid-column: 2; justify-content: flex-start; }
+}

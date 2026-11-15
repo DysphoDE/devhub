@@ -1,7 +1,9 @@
 // The Git workspace owns its view state; project discovery and system actions stay in app.js.
-// Layout: a three-part header (repository · branch · one sync action), a guidance strip that names the next step,
-// two primary tabs (changes · history) and a repository menu for everything that is used rarely.
-export function createGitWorkspace({ root, state, api, renderApp, renderPatch, escapeHtml: esc, toast, projectAction, rescan }) {
+// Zwei Orte: die Übersicht, in der der Planet das Remote ist und die Repositories auf Bahnen um ihn stehen,
+// und ein Repository, dessen Arbeitskopie und Verlauf an einem Faden hängen. Alles Seltene liegt im Repository-Menü.
+import { planetGeometry } from "./launcher-scene.js";
+
+export function createGitWorkspace({ root, state, api, renderApp, renderPatch, escapeHtml: esc, toast, projectAction, rescan, projectIcon, projectTitle, setPlace }) {
   const rail = document.querySelector("#sidebar-git-repositories");
   const sessions = new Map();
   const cache = new Map();
@@ -65,7 +67,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   };
   const initials = name => (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join("") || "?";
   const statusLabel = status => ({ M: "Geändert", A: "Neu", D: "Gelöscht", R: "Umbenannt", U: "Konflikt", C: "Kopiert", T: "Typ geändert", "?": "Neu" })[status] || status;
-  const button = (label, action, attrs = "", disabled = false, style = "") => `<button type="button" class="gw-button ${style}" data-gw="${action}" ${attrs} ${disabled || busy ? "disabled" : ""}>${label}</button>`;
+  const button = (label, action, attrs = "", disabled = false, style = "") => `<button type="button" class="wb-btn ${style}" data-gw="${action}" ${attrs} ${disabled || busy ? "disabled" : ""}>${label}</button>`;
   const empty = (glyph, title, text, actions = "") => `<div class="gw-empty"><span class="gw-empty-icon">${icon(glyph)}</span><h3>${title}</h3><p>${text}</p>${actions}</div>`;
   const field = (label, name, value = "", options = "") => `<label class="gw-field"><span>${label}</span><input name="${name}" value="${esc(value)}" ${options}></label>`;
   const resourceError = value => value?.error ? `<div class="gw-resource-error" role="alert">${icon("triangle-exclamation")}<span>${esc(value.error)}</span>${button("Erneut laden", "refresh")}</div>` : "";
@@ -102,15 +104,14 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (force) invalidate(id);
     const s = session(id);
     read(id, "workspace", "workspace");
+    read(id, `history:${s.historyQuery}:${s.historyAll}`, `history?query=${encodeURIComponent(s.historyQuery)}&all=${s.historyAll}`);
     if (s.tab === "changes") {
       if (p.git.files.length) read(id, "stats", "stats");
-      else read(id, "history::false", "history?query=&all=false");
       const available = p.git.files.filter(s.advanced ? (s.scope === "staged" ? staged : working) : () => true);
       if (!available.some(f => f.path === s.file)) s.file = available[0]?.path || null;
       if (s.file) read(id, `diff:${s.advanced ? "index" : "all"}:${s.file}`, `diff?file=${encodeURIComponent(s.file)}&combined=${!s.advanced}`);
     }
     if (s.tab === "history") {
-      read(id, `history:${s.historyQuery}:${s.historyAll}`, `history?query=${encodeURIComponent(s.historyQuery)}&all=${s.historyAll}`);
       if (s.commit) read(id, `commit:${s.commit}:${s.historyFile}`, `commits/${s.commit}${s.historyFile ? `?file=${encodeURIComponent(s.historyFile)}` : ""}`);
     }
     if (s.tab === "stashes" && s.stash) {
@@ -138,25 +139,25 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const fetched = g.lastFetchAt ? `Zuletzt geholt ${ago(g.lastFetchAt)}` : "Noch nie vom Remote geholt";
     const op = operationName(w?.operation);
     const table = {
-      operation: { tone: "danger", glyph: "triangle-exclamation", title: conflicts ? "Konflikte lösen" : `${op} fortsetzen`, hint: conflicts ? `${op} angehalten · ${plural(conflicts, "Datei", "Dateien")} betroffen` : `${op} läuft · keine offenen Konflikte`, action: conflicts ? { label: "Abbrechen …", gw: "confirm-abort", style: "gw-danger-soft" } : { label: "Fortsetzen", gw: "continue", style: "gw-primary" }, dismissible: false,
+      operation: { tone: "danger", glyph: "triangle-exclamation", title: conflicts ? "Konflikte lösen" : `${op} fortsetzen`, hint: conflicts ? `${op} angehalten · ${plural(conflicts, "Datei", "Dateien")} betroffen` : `${op} läuft · keine offenen Konflikte`, action: conflicts ? { label: "Abbrechen …", gw: "confirm-abort", style: "gw-danger-soft" } : { label: "Fortsetzen", gw: "continue", style: "primary" }, dismissible: false,
         guide: conflicts ? `<strong>${op} angehalten: ${plural(conflicts, "Datei hat", "Dateien haben")} Konflikte.</strong> Wähle links eine Datei mit <b class="gw-status status-U">!</b> und übernimm eine Version oder löse sie im Editor. „Abbrechen“ stellt den Stand von vor dem ${op} wieder her, nichts geht verloren.` : `<strong>Alle Konflikte sind gelöst.</strong> Mit „Fortsetzen“ schließt Git den ${op} ab.` },
       conflict: { tone: "danger", glyph: "triangle-exclamation", title: "Konflikte lösen", hint: `${plural(conflicts, "Datei", "Dateien")} mit Konfliktmarkierungen`, action: null, dismissible: false,
         guide: `<strong>${plural(conflicts, "Datei hat", "Dateien haben")} Konflikte.</strong> Übernimm pro Datei eine Version oder bearbeite sie im Editor und markiere sie danach als gelöst.` },
       detached: { tone: "warn", glyph: "code-branch", title: "Kein Branch aktiv", hint: "Detached HEAD · Commits landen auf keinem Branch", action: { label: "Branch wählen", gw: "menu", attrs: 'data-value="branch"' }, dismissible: false,
         guide: `<strong>Du arbeitest auf keinem Branch.</strong> Wechsle auf einen Branch oder erstelle einen neuen, damit deine Commits nicht verloren gehen.` },
-      noremote: { tone: "neutral", glyph: "cloud", title: "Remote hinzufügen", hint: "Dieses Repository existiert nur auf diesem Rechner", action: { label: "Remote hinzufügen", gw: "remote-add-dialog", style: "gw-primary" }, dismissible: true,
+      noremote: { tone: "neutral", glyph: "cloud", title: "Remote hinzufügen", hint: "Dieses Repository existiert nur auf diesem Rechner", action: { label: "Remote hinzufügen", gw: "remote-add-dialog", style: "primary" }, dismissible: true,
         guide: `<strong>Nur lokal gesichert.</strong> Lege ein Remote an, um das Repository zu sichern oder zu teilen. Eine GitHub-, GitLab- oder SSH-URL reicht.` },
       nocommit: { tone: "neutral", glyph: "code-commit", title: "Erster Commit", hint: "Noch keine Commits in diesem Repository", action: null, dismissible: true,
         guide: `<strong>Dieses Repository hat noch keinen Commit.</strong> Wähle unten Dateien aus und schreibe eine Zusammenfassung, dann steht der erste Stand.` },
-      publish: { tone: "info", glyph: "cloud-arrow-up", title: `Auf ${remote} veröffentlichen`, hint: `Branch ${g.branch} ist noch nicht auf ${remote}`, action: { label: "Veröffentlichen", gw: "push", style: "gw-primary" }, dismissible: true,
+      publish: { tone: "info", glyph: "cloud-arrow-up", title: `Auf ${remote} veröffentlichen`, hint: `Branch ${g.branch} ist noch nicht auf ${remote}`, action: { label: "Veröffentlichen", gw: "push", style: "primary" }, dismissible: true,
         guide: `<strong>„${esc(g.branch)}“ gibt es bisher nur hier.</strong> Veröffentlichen legt den Branch auf ${esc(remote)} an und verbindet ihn, danach reicht ein Push.` },
-      diverged: { tone: "danger", glyph: "code-compare", title: "Pull, dann Push", hint: `${g.ahead} voraus · ${g.behind} zurück · ${fetched}`, chip: `${icon("arrow-up")}${g.ahead} ${icon("arrow-down")}${g.behind}`, action: { label: "Pull …", gw: "pull-dialog", style: "gw-primary" }, dismissible: false,
+      diverged: { tone: "danger", glyph: "code-compare", title: "Pull, dann Push", hint: `${g.ahead} voraus · ${g.behind} zurück · ${fetched}`, chip: `${icon("arrow-up")}${g.ahead} ${icon("arrow-down")}${g.behind}`, action: { label: "Pull …", gw: "pull-dialog", style: "primary" }, dismissible: false,
         guide: `<strong>„${esc(g.branch)}“ und ${esc(g.upstream)} sind auseinandergelaufen.</strong> Du hast ${plural(g.ahead, "Commit", "Commits")}, die das Remote nicht kennt, das Remote hat ${g.behind}, die dir fehlen. Hole zuerst, dann pushe. Rebase hält den Verlauf gerade, Merge behält beide Stränge.`,
-        actions: [["Pull mit Merge", "pull-method", 'data-value="merge"', ""], ["Pull mit Rebase", "pull-method", 'data-value="rebase"', "gw-primary"]] },
-      behind: { tone: "warn", glyph: "arrow-down", title: `Pull ${remote}`, hint: `${plural(g.behind, "neuer Commit", "neue Commits")} von ${g.upstream} · ${fetched}`, chip: `${icon("arrow-down")}${g.behind}`, action: { label: "Pull", gw: "pull", style: "gw-primary" }, dismissible: true,
+        actions: [["Pull mit Merge", "pull-method", 'data-value="merge"', ""], ["Pull mit Rebase", "pull-method", 'data-value="rebase"', "primary"]] },
+      behind: { tone: "warn", glyph: "arrow-down", title: `Pull ${remote}`, hint: `${plural(g.behind, "neuer Commit", "neue Commits")} von ${g.upstream} · ${fetched}`, chip: `${icon("arrow-down")}${g.behind}`, action: { label: "Pull", gw: "pull", style: "primary" }, dismissible: true,
         guide: `<strong>${esc(g.upstream)} hat ${plural(g.behind, "Commit", "Commits")}, ${g.behind === 1 ? "der" : "die"} dir ${g.behind === 1 ? "fehlt" : "fehlen"}.</strong> Du hast keine eigenen Commits voraus, ein Pull ist gefahrlos und erzeugt keinen Merge-Commit.`,
         actions: [["Was kommt rein?", "compare", `data-branch="${esc(g.upstream)}"`, ""]] },
-      ahead: { tone: "info", glyph: "arrow-up", title: `Push ${remote}`, hint: `${plural(g.ahead, "lokaler Commit", "lokale Commits")} hochladen · ${fetched}`, chip: `${icon("arrow-up")}${g.ahead}`, action: { label: "Push", gw: "push", style: "gw-primary" }, dismissible: true,
+      ahead: { tone: "info", glyph: "arrow-up", title: `Push ${remote}`, hint: `${plural(g.ahead, "lokaler Commit", "lokale Commits")} hochladen · ${fetched}`, chip: `${icon("arrow-up")}${g.ahead}`, action: { label: "Push", gw: "push", style: "primary" }, dismissible: true,
         guide: `<strong>${plural(g.ahead, "Commit liegt", "Commits liegen")} nur auf diesem Rechner.</strong> Solange du nicht pushst, sieht ${g.ahead === 1 ? "ihn" : "sie"} niemand und ein Festplattenschaden nimmt ${g.ahead === 1 ? "ihn" : "sie"} mit.` },
       clean: { tone: "ok", glyph: "arrows-rotate", title: `Fetch ${remote}`, hint: fetched, action: { label: "Fetch", gw: "fetch" }, dismissible: true,
         guide: `<strong>Alles synchron.</strong> „${esc(g.branch)}“ und ${esc(g.upstream)} zeigen auf denselben Commit.${g.dirty ? ` ${plural(g.changedFiles, "Datei wartet", "Dateien warten")} auf einen Commit.` : ""}` }
@@ -164,49 +165,91 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     return { key, ...table[key] };
   }
 
-  // Seitenleiste: eine Zeile pro Repository, rechts sein Zustand (●3 geändert, ↑2 ungepusht, ↓1 hinterher, ! Konflikt).
-  // Gefiltert wird über die Suche in der Kopfzeile.
+  // Die Repositories stehen als Symbole auf dem Rand des Planeten (layoutDock setzt sie auf den Bogen): zuerst,
+  // was Arbeit braucht, dahinter gedimmt alles Saubere. Gefiltert wird über die Suche in der Kopfzeile.
   function repositoryRail(repositories) {
     const q = state.gitQuery.toLocaleLowerCase();
     const filtered = repositories.filter(p => `${p.name} ${p.relativePath} ${p.git.branch}`.toLocaleLowerCase().includes(q));
-    const open = repositories.filter(needsAttention).length;
-    return `<aside class="gw-repositories" aria-label="Repositories"><header><span>Repositories</span>${button(icon("plus"), "add", 'aria-label="Repository hinzufügen" title="Repository klonen oder anlegen"', false, "gw-icon-button")}</header>
-      <div class="gw-repo-list" data-gw-scroll="repositories">
-        <button class="gw-repo gw-repo-overview ${view === "overview" ? "active" : ""}" data-gw="overview" aria-pressed="${view === "overview"}" title="Alle Repositories auf einen Blick"><span class="gw-repo-icon">${icon("table-cells-large")}</span><span class="gw-repo-name">Übersicht</span><span class="gw-marks">${open ? `<small>${open} offen</small>` : `<b class="gw-mark clean">${icon("check")}</b>`}</span></button>
-        ${filtered.map(p => `<button class="gw-repo ${view === "repo" && p.id === state.activeGitProjectId ? "active" : ""}" data-gw="repository" data-id="${p.id}" title="${esc(p.name)} · ${esc(p.git.branch || "Detached HEAD")}" aria-pressed="${view === "repo" && p.id === state.activeGitProjectId}"><span class="gw-repo-name">${esc(p.name)}</span><span class="gw-marks">${repoMarks(p)}</span></button>`).join("") || `<p class="gw-list-empty">Kein Repository passt zur Suche.</p>`}</div></aside>`;
-  }
-  function repoMarks(p) {
-    const g = p.git;
-    if (g.files.some(conflict)) return `<b class="gw-mark conflict" title="Konflikt">${icon("triangle-exclamation")}</b>`;
-    const marks = [g.dirty ? `<b class="gw-mark dirty" title="${plural(g.changedFiles, "Datei geändert", "Dateien geändert")}">●${g.changedFiles}</b>` : "",
-      g.ahead ? `<b class="gw-mark ahead" title="${plural(g.ahead, "Commit", "Commits")} nicht gepusht">↑${g.ahead}</b>` : "",
-      g.behind ? `<b class="gw-mark behind" title="${plural(g.behind, "Commit", "Commits")} zum Holen">↓${g.behind}</b>` : ""].join("");
-    return marks || `<b class="gw-mark clean" title="Synchron">${icon("check")}</b>`;
+    const mark = p => p.git.files.some(conflict) ? "conflict" : p.git.dirty ? "dirty" : p.git.ahead ? "ahead" : p.git.behind ? "behind" : "";
+    const title = p => `${p.name} · ${p.git.branch || "Detached HEAD"}${p.git.dirty ? ` · ${plural(p.git.changedFiles, "Datei", "Dateien")} geändert` : ""}${p.git.ahead ? ` · ↑${p.git.ahead}` : ""}${p.git.behind ? ` · ↓${p.git.behind}` : ""}`;
+    const row = p => `<button type="button" class="gw-dock-item ${p.id === state.activeGitProjectId ? "active" : ""} ${needsAttention(p) ? "" : "clean"}" data-gw="repository" data-id="${p.id}" title="${esc(title(p))}" aria-label="${esc(title(p))}" aria-pressed="${p.id === state.activeGitProjectId}">${projectIcon(p)}${mark(p) ? `<b class="gw-dock-mark ${mark(p)}"></b>` : ""}</button>`;
+    return `<nav class="gw-dock" aria-label="Repositories">${button(icon("chevron-left") + "<span>Alle</span>", "overview", 'title="Alle Repositories auf einen Blick"', false, "sm gw-dock-all")}
+      <div class="gw-dock-list" data-gw-scroll="repositories">${filtered.map(row).join("")}</div></nav>`;
   }
 
-  // Kopfzeile in einer Zeile: Repository / Branch als Brotkrumen (beide öffnen ihr Menü), die Ansichten als Segment,
-  // rechts der eine Sync-Schritt, der zum Zustand passt, und das Repository-Menü.
+  // Kopfzeile des Repositorys: Name und Branch (beide öffnen ihr Menü), rechts die seltenen Orte und das Menü.
+  // Der Sync-Schritt steht nicht hier, sondern am Faden, dort wo lokaler Stand und Remote sich treffen.
   function header(p, w) {
-    const g = p.git; const info = syncInfo(p, w); const s = session(p.id);
-    const syncing = busy && ["fetch", "pull", "push", "continue"].includes(busy.action);
-    const crumb = (value, glyph, label, title, popover) => `<span class="gw-seg-wrap"><button type="button" class="gw-crumb gw-seg-menu ${menu === value ? "open" : ""}" data-gw="menu" data-value="${value}" aria-haspopup="dialog" aria-expanded="${menu === value}" title="${title}">${icon(glyph)}${label}${icon("chevron-down")}</button>${menu === value ? popover() : ""}</span>`;
-    const secondary = { branches: ["diagram-project", "Branches"], stashes: ["box-archive", "Stashes"], tags: ["tag", "Tags"], settings: ["sliders", "Repository"] }[s.tab];
-    const tab = (value, label, total) => button(`<span>${label}</span>${total ? `<b>${total}</b>` : ""}`, "tab", `data-value="${value}" aria-pressed="${s.tab === value}"`, false, s.tab === value ? "active" : "");
-    const action = info.action;
-    const sync = action
-      ? button(`${icon(syncing ? "spinner fa-spin" : info.glyph)}<span>${esc(action.label)}</span>`, action.gw, `${action.attrs || ""} title="${esc(info.title)} · ${esc(info.hint)}"`, action.disabled, `gw-bar-action ${action.style || ""}`)
-      : `<span class="gw-bar-state">${icon(syncing ? "spinner fa-spin" : info.glyph)}${esc(info.title)}</span>`;
+    const g = p.git; const s = session(p.id);
+    const crumb = (value, cls, label, title, popover) => `<span class="gw-seg-wrap"><button type="button" class="gw-crumb ${cls} ${menu === value ? "open" : ""}" data-gw="menu" data-value="${value}" aria-haspopup="dialog" aria-expanded="${menu === value}" title="${title}">${label}${icon("chevron-down")}</button>${menu === value ? popover() : ""}</span>`;
+    const place = (value, label, total) => button(`<span>${label}</span>${total ? `<b>${total}</b>` : ""}`, "tab", `data-value="${s.tab === value ? "changes" : value}" aria-pressed="${s.tab === value}"`, false, `ghost gw-place ${s.tab === value ? "active" : ""}`);
     return `<header class="gw-bar">
       <nav class="gw-crumbs" aria-label="Repository und Branch">
-        ${crumb("repo", "book-bookmark", `<strong>${esc(p.name)}</strong>`, `${esc(p.relativePath)} · Repository wechseln`, () => repoPopover(p))}
-        <span class="gw-crumb-sep" aria-hidden="true">/</span>
-        ${crumb("branch", "code-branch", `<strong class="gw-mono">${esc(g.branch || "Detached HEAD")}</strong>`, `${g.upstream ? `verfolgt ${esc(g.upstream)}` : g.remoteName ? "noch kein Upstream" : "nur lokal"} · Branch wechseln oder erstellen`, () => branchPopover(p, w))}
+        ${crumb("repo", "gw-crumb-repo", `<strong>${esc(projectTitle(p))}</strong>`, `${esc(p.relativePath)} · Repository wechseln`, () => repoPopover(p))}
+        ${crumb("branch", "gw-crumb-branch", `<strong class="gw-mono">${esc(g.branch || "Detached HEAD")}</strong>`, `${g.upstream ? `verfolgt ${esc(g.upstream)}` : g.remoteName ? "noch kein Upstream" : "nur lokal"} · Branch wechseln oder erstellen`, () => branchPopover(p, w))}
       </nav>
-      <nav class="gw-segtabs" aria-label="Ansicht">${tab("changes", "Änderungen", g.changedFiles)}${tab("history", "Verlauf")}${secondary ? `<span class="gw-segtab-extra">${tab(s.tab, secondary[1])}${button(icon("xmark"), "tab", 'data-value="changes" aria-label="Zurück zu den Änderungen" title="Schließen"', false, "gw-icon-button")}</span>` : ""}</nav>
       <span class="gw-bar-spacer"></span>
-      <div class="gw-bar-sync tone-${info.tone}">${transfers.has(p.id) ? transferView(p.id) : `<span class="gw-bar-hint" title="${esc(info.hint)}">${info.chip ? `<span class="gw-chip tone-${info.tone}">${info.chip}</span>` : ""}${esc(info.hint)}</span>`}${sync}</div>
-      <span class="gw-more-wrap">${button(icon("ellipsis"), "menu", `data-value="more" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="Repository-Menü" title="Repository-Menü"`, false, `gw-icon-button gw-more ${menu === "more" ? "open" : ""}`)}${menu === "more" ? morePopover(p, w) : ""}</span>
+      <nav class="gw-places" aria-label="Verwaltung">${place("branches", "Branches", w?.branches?.filter(b => !b.remote).length)}${place("stashes", "Stashes", w?.stashes?.length)}${place("tags", "Tags", w?.tags?.length)}${s.tab === "settings" ? place("settings", "Repository") : ""}</nav>
+      <span class="gw-more-wrap">${button(icon("ellipsis"), "menu", `data-value="more" aria-haspopup="menu" aria-expanded="${menu === "more"}" aria-label="Repository-Menü" title="Repository-Menü"`, false, `icon ghost gw-more ${menu === "more" ? "open" : ""}`)}${menu === "more" ? morePopover(p, w) : ""}</span>
     </header>`;
+  }
+
+  // Der Faden: oben die Arbeitskopie mit dem Commit-Feld, darunter, was noch bei dir liegt, ab dem Stand des Remotes
+  // der Verlauf. Ein Klick auf die Arbeitskopie zeigt die Änderungen, ein Klick auf einen Commit dessen Inhalt.
+  // Branches laufen als Nebenfäden in den Farben der Lichtfäden am Himmel.
+  const LANE = 16, ROW = 56, LANE_MAX = 4, LANE_X = 20;
+  function laneRows(commits) {
+    const active = [];
+    const free = () => { const i = active.indexOf(null); return i < 0 ? active.length : i; };
+    return commits.map((c, index) => {
+      const before = active.slice();
+      let lane = active.indexOf(c.hash);
+      if (lane < 0) lane = index === 0 ? 0 : free();
+      const ins = [];
+      before.forEach((hash, i) => { if (hash === c.hash) { ins.push(i); active[i] = null; } });
+      if (index === 0) ins.push(0);
+      if (active[lane] === undefined) active[lane] = null;
+      const outs = [];
+      c.parents.forEach((parent, n) => {
+        let i = active.indexOf(parent);
+        if (i < 0) { i = n === 0 ? lane : free(); active[i] = parent; }
+        outs.push(i);
+      });
+      while (active.length && active[active.length - 1] == null) active.pop();
+      const pass = [];
+      before.forEach((hash, i) => { if (hash && hash !== c.hash) { const j = active.indexOf(hash); if (j >= 0) pass.push([i, j]); } });
+      return { lane, ins, outs, pass, merge: c.parents.length > 1, width: Math.max(0, lane, ...ins, ...outs, ...pass.flat()) };
+    });
+  }
+  function laneSvg(row, width, ahead) {
+    const x = lane => LANE_X + Math.min(lane, LANE_MAX) * LANE, mid = ROW / 2;
+    const tone = lane => lane === 0 ? (ahead ? "ahead" : "main") : `side${1 + (lane - 1) % 4}`;
+    const seg = (a, y1, b, y2) => `<path class="${tone(Math.max(a, b))}" d="${x(a) === x(b) ? `M${x(a)} ${y1}V${y2}` : `M${x(a)} ${y1}C${x(a)} ${(y1 + y2) / 2} ${x(b)} ${(y1 + y2) / 2} ${x(b)} ${y2}`}"/>`;
+    return `<svg class="gw-lanes" width="${width}" height="${ROW}" viewBox="0 0 ${width} ${ROW}" aria-hidden="true">${row.pass.map(([a, b]) => seg(a, 0, b, ROW)).join("")}${row.ins.map(a => seg(a, 0, row.lane, mid)).join("")}${row.outs.map(b => seg(row.lane, mid, b, ROW)).join("")}<circle class="${tone(row.lane)} ${row.merge ? "merge" : ""}" cx="${x(row.lane)}" cy="${mid}" r="5"/></svg>`;
+  }
+  function threadView(p, w) {
+    const s = session(p.id); const g = p.git; const info = syncInfo(p, w);
+    const history = data(p.id, `history:${s.historyQuery}:${s.historyAll}`);
+    const commits = history?.commits || [];
+    const plain = !s.historyAll && !s.historyQuery;
+    const unpushed = plain && g.upstream && g.branch ? Math.min(g.ahead, commits.length) : 0;
+    const rows = laneRows(commits);
+    const width = LANE_X + 16 + Math.min(LANE_MAX, Math.max(0, ...rows.map(row => row.width))) * LANE;
+    const inOperation = w?.operation || count(p, conflict);
+    const syncing = busy && ["fetch", "pull", "push", "continue"].includes(busy.action);
+    const action = info.action;
+    const sync = action ? button(`${icon(syncing ? "spinner fa-spin" : info.glyph)}<span>${esc(action.label)}</span>`, action.gw, `${action.attrs || ""} title="${esc(info.title)} · ${esc(info.hint)}"`, action.disabled, `sm gw-sync tone-${info.tone}`) : "";
+    const commitRow = (c, index) => `<button type="button" class="gw-commit ${s.tab === "history" && s.commit === c.hash ? "active" : ""} ${index < unpushed ? "ahead" : ""}" data-gw="commit-detail" data-hash="${c.hash}" aria-pressed="${s.tab === "history" && s.commit === c.hash}">${laneSvg(rows[index], width, index < unpushed)}<span class="gw-commit-text"><strong>${esc(c.subject)}</strong><small><code>${esc(c.shortHash)}</code> · ${ago(c.date)}${c.parents.length > 1 ? " · Merge" : ""}${plain ? "" : ` · ${esc(c.author)}`}</small></span></button>`;
+    const list = commits.map(commitRow);
+    const work = `<section class="gw-work ${g.dirty ? "dirty" : ""} ${unpushed ? "ahead" : ""}"><button type="button" class="gw-work-head ${s.tab === "changes" ? "active" : ""}" data-gw="tab" data-value="changes" aria-pressed="${s.tab === "changes"}"><i class="gw-node work"></i><strong>Arbeitskopie</strong><small>${g.dirty ? `${plural(g.changedFiles, "Datei", "Dateien")} geändert` : "keine Änderungen"}</small></button>${g.files.length || w?.operation ? `<div class="gw-work-body">${inOperation ? operationPanel(p, w) : composer(p)}</div>` : ""}</section>`;
+    const remote = g.upstream || (g.remoteName ? `${g.remoteName} · nicht veröffentlicht` : "kein Remote");
+    const origin = `<section class="gw-origin tone-${info.tone}"><i class="gw-node origin"></i><div class="gw-origin-text"><strong class="gw-mono">${esc(remote)}</strong><small>${transfers.has(p.id) ? transferView(p.id) : esc(info.hint)}</small></div>${sync}</section>
+      <div class="gw-thread-tools"><label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="historyQuery" data-focus-key="gw-history-search" aria-label="Commits durchsuchen" placeholder="Verlauf durchsuchen …" value="${esc(s.historyQuery)}"></label><label class="gw-history-all" title="Auch Commits anderer Branches zeigen"><input type="checkbox" data-gw-input="historyAll" ${s.historyAll ? "checked" : ""}> Alle Branches</label></div>`;
+    const note = history?.error ? resourceError(history) : !history ? '<p class="gw-list-empty">Verlauf wird geladen …</p>' : commits.length ? "" : `<p class="gw-list-empty">${s.historyQuery ? "Keine Commits gefunden." : "Noch keine Commits."}</p>`;
+    return `<aside class="gw-thread" aria-label="Arbeitskopie und Verlauf"><div class="gw-thread-scroll" data-gw-scroll="thread">${work}
+      ${unpushed ? `<p class="gw-thread-cap">Noch bei dir · ${unpushed}</p>${list.slice(0, unpushed).join("")}` : ""}${origin}
+      <div class="gw-commits">${note}${list.slice(unpushed).join("")}</div>
+      ${history?.hasMore ? button("Weitere Commits laden", "history-more", "", pendingReads.has(key(p.id, "history-more")), "sm gw-history-more") : ""}</div></aside>`;
   }
   function repoPopover(p) {
     const repositories = state.projects.filter(x => x.git).sort((a, b) => Number(Boolean(b.git.dirty)) - Number(Boolean(a.git.dirty)) || a.name.localeCompare(b.name, "de"));
@@ -215,7 +258,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     return `<div class="gw-popover gw-popover-repo" role="dialog" aria-label="Repository wechseln">
       <label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="menuQuery" data-focus-key="gw-menu-search" aria-label="Repository suchen" placeholder="Repository suchen …" value="${esc(menuQuery)}"></label>
       <div class="gw-popover-list" data-gw-scroll="repo-menu">${rows.map(x => `<button type="button" class="gw-menu-row gw-menu-main ${x.id === p.id ? "current" : ""}" data-gw="repository" data-id="${x.id}">${icon(x.id === p.id ? "check" : "book-bookmark")}<span><strong>${esc(x.name)}</strong><small>${esc(x.git.branch || "Detached HEAD")} · ${x.git.dirty ? plural(x.git.changedFiles, "Änderung", "Änderungen") : "sauber"}${x.git.ahead ? ` · ↑${x.git.ahead}` : ""}${x.git.behind ? ` · ↓${x.git.behind}` : ""}</small></span></button>`).join("") || '<p class="gw-list-empty">Kein passendes Repository.</p>'}</div>
-      <footer>${button(icon("table-cells-large") + " Alle Repositories", "overview", "", false, "gw-link")}${button(icon("plus") + " Klonen oder anlegen …", "add", "", false, "gw-link")}</footer></div>`;
+      <footer>${button(icon("table-cells-large") + " Alle Repositories", "overview", "", false, "ghost sm gw-link")}${button(icon("plus") + " Klonen oder anlegen …", "add", "", false, "ghost sm gw-link")}</footer></div>`;
   }
   function branchPopover(p, w) {
     const s = session(p.id); const g = p.git;
@@ -225,7 +268,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const remotes = all.filter(b => b.remote && !locals.some(l => b.name.endsWith(`/${l.name}`)));
     const matches = list => list.filter(b => b.name.toLocaleLowerCase().includes(ql));
     const exact = all.some(b => b.name === q || b.name.endsWith(`/${q}`));
-    const row = b => `<div class="gw-menu-row ${b.current ? "current" : ""}"><button type="button" class="gw-menu-main" data-gw="${b.remote ? "checkout-remote" : "checkout"}" data-branch="${esc(b.name)}" ${b.current ? "disabled" : ""} title="${b.remote ? "Lokal auschecken" : b.current ? "Aktueller Branch" : "Zu diesem Branch wechseln"}">${icon(b.current ? "check" : b.remote ? "cloud" : "code-branch")}<span><strong class="gw-mono">${esc(b.name)}</strong><small>${b.current ? "aktuell" : b.remote ? "nur auf dem Remote" : b.upstream ? `verfolgt ${esc(b.upstream)}` : "nur lokal"}${b.lastCommitDate ? ` · ${ago(b.lastCommitDate)}` : ""}</small></span></button>${!b.current && g.branch ? button("Vergleichen", "compare", `data-branch="${esc(b.name)}" title="Änderungen gegenüber ${esc(g.branch)} zeigen"`, false, "gw-link") : ""}</div>`;
+    const row = b => `<div class="gw-menu-row ${b.current ? "current" : ""}"><button type="button" class="gw-menu-main" data-gw="${b.remote ? "checkout-remote" : "checkout"}" data-branch="${esc(b.name)}" ${b.current ? "disabled" : ""} title="${b.remote ? "Lokal auschecken" : b.current ? "Aktueller Branch" : "Zu diesem Branch wechseln"}">${icon(b.current ? "check" : b.remote ? "cloud" : "code-branch")}<span><strong class="gw-mono">${esc(b.name)}</strong><small>${b.current ? "aktuell" : b.remote ? "nur auf dem Remote" : b.upstream ? `verfolgt ${esc(b.upstream)}` : "nur lokal"}${b.lastCommitDate ? ` · ${ago(b.lastCommitDate)}` : ""}</small></span></button>${!b.current && g.branch ? button("Vergleichen", "compare", `data-branch="${esc(b.name)}" title="Änderungen gegenüber ${esc(g.branch)} zeigen"`, false, "ghost sm gw-link") : ""}</div>`;
     const creatable = q && !exact && g.lastCommit;
     return `<div class="gw-popover gw-popover-branch" role="dialog" aria-label="Branches">
       <label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="branchQuery" data-focus-key="gw-branch-search" aria-label="Branch suchen oder erstellen" placeholder="Branch suchen oder neu anlegen …" value="${esc(s.branchQuery)}" autocomplete="off"></label>
@@ -235,7 +278,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
         ${matches(locals).length ? `<p class="gw-menu-label">Lokal</p>${matches(locals).map(row).join("")}` : ""}
         ${matches(remotes).length ? `<p class="gw-menu-label">Nur auf dem Remote</p>${matches(remotes).map(row).join("")}` : ""}
         ${w && !creatable && !matches(locals).length && !matches(remotes).length ? '<p class="gw-list-empty">Kein passender Branch.</p>' : ""}</div>
-      <footer>${button(icon("diagram-project") + " Alle Branches verwalten", "tab", 'data-value="branches"', false, "gw-link")}${button(icon("plus") + " Neuer Branch …", "create-branch-dialog", "", !g.lastCommit, "gw-link")}</footer></div>`;
+      <footer>${button(icon("diagram-project") + " Alle Branches verwalten", "tab", 'data-value="branches"', false, "ghost sm gw-link")}${button(icon("plus") + " Neuer Branch …", "create-branch-dialog", "", !g.lastCommit, "ghost sm gw-link")}</footer></div>`;
   }
   function morePopover(p, w) {
     const canStash = p.git.dirty && !!p.git.lastCommit && !count(p, conflict);
@@ -266,7 +309,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const info = syncInfo(p, w);
     if (info.dismissible && dismissedGuides.has(info.key)) return "";
     if (info.key === "clean") return "";
-    return `<div class="gw-guide tone-${info.tone}" role="status">${icon(info.glyph)}<p>${info.guide}</p><div class="gw-guide-actions">${(info.actions || []).map(([label, action, attrs, style]) => button(label, action, attrs, false, `gw-small ${style}`)).join("")}${info.dismissible ? button(icon("xmark"), "dismiss-guide", `data-value="${info.key}" aria-label="Hinweis nicht mehr zeigen" title="Für diesen Zustand nicht mehr zeigen"`, false, "gw-icon-button") : ""}</div></div>`;
+    return `<div class="gw-guide tone-${info.tone}" role="status">${icon(info.glyph)}<p>${info.guide}</p><div class="gw-guide-actions">${(info.actions || []).map(([label, action, attrs, style]) => button(label, action, attrs, false, `sm ${style}`)).join("")}${info.dismissible ? button(icon("xmark"), "dismiss-guide", `data-value="${info.key}" aria-label="Hinweis nicht mehr zeigen" title="Für diesen Zustand nicht mehr zeigen"`, false, "icon ghost") : ""}</div></div>`;
   }
   function commitStatus(p) {
     const s = session(p.id); const w = data(p.id, "workspace");
@@ -288,12 +331,12 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const excluded = s.advanced ? 0 : p.git.files.length - includedFiles(p).length;
     return `<form class="gw-composer" data-gw-form="commit"><div class="gw-composer-heading"><span>${icon("code-commit")} ${s.amend ? "Letzten Commit bearbeiten" : "Neuer Commit"}</span><small>${s.advanced ? `${status.total} im Index` : `${status.total} von ${p.git.files.length} ausgewählt`}</small></div>
       <div class="gw-composer-row"><span class="gw-avatar" title="${esc(w?.identity?.name || "Commit-Identität")}">${esc(initials(w?.identity?.name))}</span><div class="gw-composer-fields">
-      <div class="gw-summary-field"><input name="summary" data-gw-input="summary" data-focus-key="gw-summary" aria-label="Commit-Zusammenfassung" placeholder="Zusammenfassung der Änderung" value="${esc(s.summary)}" maxlength="200" autocomplete="off">${button(icon("wand-magic-sparkles"), "suggest", 'aria-label="Commit-Nachricht vorschlagen" title="Zusammenfassung aus den Änderungen vorschlagen"', !status.total, "gw-icon-button")}</div>
+      <div class="gw-summary-field"><input name="summary" data-gw-input="summary" data-focus-key="gw-summary" aria-label="Commit-Zusammenfassung" placeholder="Zusammenfassung der Änderung" value="${esc(s.summary)}" maxlength="200" autocomplete="off">${button(icon("wand-magic-sparkles"), "suggest", 'aria-label="Commit-Nachricht vorschlagen" title="Zusammenfassung aus den Änderungen vorschlagen"', !status.total, "icon ghost")}</div>
       <div class="gw-summary-meter ${meterTone(s.summary)}" ${s.summary.length ? "" : "hidden"} aria-hidden="true"><i data-width="${Math.min(100, s.summary.length / 72 * 100)}"></i><span>${s.summary.length} / 72</span></div>
       <textarea name="description" data-gw-input="description" data-focus-key="gw-description" aria-label="Commit-Beschreibung" placeholder="Beschreibung (optional)" maxlength="10000" rows="2">${esc(s.description)}</textarea></div></div>
       <div class="gw-composer-options"><label><input type="checkbox" data-gw-input="amend" ${s.amend ? "checked" : ""} ${!p.git.lastCommit || !p.git.branch || (p.git.upstream && !p.git.ahead) || busy || w?.operation ? "disabled" : ""}> Letzten Commit ändern</label>${excluded ? `<span>${plural(excluded, "Datei", "Dateien")} ausgeschlossen</span>` : ""}</div>
-      <button type="submit" class="gw-button gw-primary gw-commit-submit" ${!status.ready || busy ? "disabled" : ""}>${icon(["commit", "amend", "commit-files", "amend-files"].includes(busy?.action) ? "spinner fa-spin" : "check")}<span>${esc(status.label)}</span><kbd>⌘↵</kbd></button>
-      <small class="gw-identity">${w?.identity?.name ? `als ${esc(w.identity.name)} · ${button("ändern", "tab", 'data-value="settings"', false, "gw-link")}` : `${icon("circle-user")} Commit-Identität fehlt ${button("Einrichten", "tab", 'data-value="settings"', false, "gw-link")}`}</small></form>`;
+      <button type="submit" class="wb-btn primary gw-commit-submit" ${!status.ready || busy ? "disabled" : ""}>${icon(["commit", "amend", "commit-files", "amend-files"].includes(busy?.action) ? "spinner fa-spin" : "check")}<span>${esc(status.label)}</span><kbd>⌘↵</kbd></button>
+      <small class="gw-identity">${w?.identity?.name ? `als ${esc(w.identity.name)} · ${button("ändern", "tab", 'data-value="settings"', false, "ghost sm gw-link")}` : `${icon("circle-user")} Commit-Identität fehlt ${button("Einrichten", "tab", 'data-value="settings"', false, "ghost sm gw-link")}`}</small></form>`;
   }
   function refreshComposer(p) {
     const s = session(p.id); const form = root.querySelector(".gw-composer"); if (!form) return;
@@ -306,7 +349,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const conflicts = count(p, conflict); const op = operationName(w?.operation);
     return `<div class="gw-operation-panel"><header>${icon("triangle-exclamation")}<div><strong>${w?.operation ? `${op} läuft` : "Konflikte lösen"}</strong><span>${conflicts ? `${plural(conflicts, "Datei", "Dateien")} mit Konflikten` : "Keine offenen Konflikte"}</span></div></header>
       <p>${conflicts ? "Wähle links eine Datei mit Konflikt. Übernimm eine Version oder löse sie im Editor und markiere sie als gelöst." : w?.operation ? `Alle Konflikte gelöst. „Fortsetzen“ schließt den ${op} ab.` : "Alle Konflikte sind vorgemerkt."}</p>
-      ${w?.operation ? button(icon("check") + `<span>Fortsetzen${conflicts ? ` · noch ${plural(conflicts, "Konflikt", "Konflikte")}` : ""}</span>`, "continue", "", conflicts > 0, "gw-primary gw-commit-submit") : ""}
+      ${w?.operation ? button(icon("check") + `<span>Fortsetzen${conflicts ? ` · noch ${plural(conflicts, "Konflikt", "Konflikte")}` : ""}</span>`, "continue", "", conflicts > 0, "primary gw-commit-submit") : ""}
       ${w?.operation ? button(`${op} abbrechen …`, "confirm-abort", "", false, "gw-danger-soft gw-block") : ""}
       ${w?.operation ? `<small>Abbrechen stellt den Stand von vor dem ${op} wieder her. Deine bisherigen Commits bleiben erhalten.</small>` : ""}</div>`;
   }
@@ -330,28 +373,20 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   function calmView(p, w) {
     const info = syncInfo(p, w);
     const g = p.git;
-    const history = data(p.id, "history::false");
-    const commits = history?.commits?.slice(0, 6) || [];
     const editor = state.capabilities?.editor.available ? button(icon("code") + " Im Editor öffnen", "editor") : "";
     const states = {
       clean: ["check", "Alles committet und hochgeladen", `„${esc(g.branch || "HEAD")}“ und ${esc(g.upstream || "das Remote")} zeigen auf denselben Commit. Sobald du eine Datei änderst, erscheint sie hier mit dem Commit-Formular.`, editor],
-      ahead: ["arrow-up", `${plural(g.ahead, "Commit wartet", "Commits warten")} auf den Push`, "Der Arbeitsbaum ist sauber. Lade die lokalen Commits hoch, damit dein Stand gesichert ist.", button(icon("arrow-up") + " Jetzt pushen", "push", "", false, "gw-primary")],
-      behind: ["arrow-down", `${plural(g.behind, "neuer Commit", "neue Commits")} auf ${esc(g.upstream || "dem Remote")}`, "Ein Pull übernimmt sie per Fast-forward, ohne Merge-Commit.", button("Was kommt rein?", "compare", `data-branch="${esc(g.upstream || "")}"`) + button(icon("arrow-down") + " Pull", "pull", "", false, "gw-primary")],
-      diverged: ["code-compare", "Erst holen, dann pushen", "Nach dem Pull zeigt DevHub, ob Konflikte entstanden sind.", button("Pull …", "pull-dialog", "", false, "gw-primary")],
-      publish: ["cloud-arrow-up", `„${esc(g.branch || "")}“ gibt es nur hier`, `Veröffentlichen legt den Branch auf ${esc(g.remoteName || "dem Remote")} an.`, button(icon("cloud-arrow-up") + " Veröffentlichen", "push", "", false, "gw-primary")],
-      noremote: ["cloud", "Noch nirgends gesichert", g.lastCommit ? `Letzter Commit ${ago(g.lastCommit.date)}, nur auf diesem Rechner.` : "Dieses Repository existiert nur lokal.", button(icon("cloud") + " Remote hinzufügen", "remote-add-dialog", "", false, "gw-primary")],
+      ahead: ["arrow-up", `${plural(g.ahead, "Commit wartet", "Commits warten")} auf den Push`, "Der Arbeitsbaum ist sauber. Lade die lokalen Commits hoch, damit dein Stand gesichert ist.", button(icon("arrow-up") + " Jetzt pushen", "push", "", false, "primary")],
+      behind: ["arrow-down", `${plural(g.behind, "neuer Commit", "neue Commits")} auf ${esc(g.upstream || "dem Remote")}`, "Ein Pull übernimmt sie per Fast-forward, ohne Merge-Commit.", button("Was kommt rein?", "compare", `data-branch="${esc(g.upstream || "")}"`) + button(icon("arrow-down") + " Pull", "pull", "", false, "primary")],
+      diverged: ["code-compare", "Erst holen, dann pushen", "Nach dem Pull zeigt DevHub, ob Konflikte entstanden sind.", button("Pull …", "pull-dialog", "", false, "primary")],
+      publish: ["cloud-arrow-up", `„${esc(g.branch || "")}“ gibt es nur hier`, `Veröffentlichen legt den Branch auf ${esc(g.remoteName || "dem Remote")} an.`, button(icon("cloud-arrow-up") + " Veröffentlichen", "push", "", false, "primary")],
+      noremote: ["cloud", "Noch nirgends gesichert", g.lastCommit ? `Letzter Commit ${ago(g.lastCommit.date)}, nur auf diesem Rechner.` : "Dieses Repository existiert nur lokal.", button(icon("cloud") + " Remote hinzufügen", "remote-add-dialog", "", false, "primary")],
       nocommit: ["code-commit", "Bereit für den ersten Commit", "Sobald Dateien im Projekt liegen, erscheinen sie hier.", editor],
       detached: ["code-branch", "Kein Branch aktiv", "Wähle einen Branch, damit Commits einen Platz haben.", button(icon("code-branch") + " Branch wählen", "menu", 'data-value="branch"')]
     };
     const [glyph, title, text, actions] = states[info.key] || states.clean;
     const tone = info.key === "clean" ? "ok" : info.key === "ahead" || info.key === "publish" ? "accent" : info.key === "behind" || info.key === "detached" ? "warn" : info.key === "diverged" ? "danger" : "neutral";
-    const unpushed = g.upstream && g.branch ? g.ahead : 0;
-    const list = history?.error ? resourceError(history)
-      : !history ? '<p class="gw-list-empty">Commits werden geladen …</p>'
-      : commits.length ? commits.map((c, index) => `<button type="button" class="gw-calm-commit" data-gw="calm-commit" data-hash="${c.hash}"><code>${esc(c.shortHash)}</code><span>${esc(c.subject)}${index < unpushed ? ' <em class="gw-ref">noch nicht gepusht</em>' : ""}</span><small>${ago(c.date)}</small></button>`).join("")
-      : '<p class="gw-list-empty">Noch keine Commits.</p>';
-    return `<div class="gw-calm"><section class="gw-calm-main"><span class="gw-calm-icon tone-${tone}">${icon(glyph)}</span><h3>${title}</h3><p>${text}</p>${actions ? `<div class="gw-calm-actions">${actions}</div>` : ""}</section>
-      <section class="gw-calm-history"><header><span>Letzte Commits</span>${button("Ganzer Verlauf", "tab", 'data-value="history"', false, "gw-link")}</header><div class="gw-calm-commits">${list}</div></section></div>`;
+    return `<div class="gw-calm"><section class="gw-calm-main"><span class="gw-calm-icon tone-${tone}">${icon(glyph)}</span><h3>${title}</h3><p>${text}</p>${actions ? `<div class="gw-calm-actions">${actions}</div>` : ""}</section></div>`;
   }
   function changeView(p) {
     const s = session(p.id);
@@ -363,12 +398,11 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const chosen = includedFiles(p).length;
     if (!files.some(f => f.path === s.file)) s.file = files[0]?.path || null;
     const status = f => conflict(f) ? "U" : f.worktreeStatus === "?" ? "A" : f.worktreeStatus !== "." ? f.worktreeStatus : f.indexStatus;
-    const extra = f => button(icon("rotate-left"), "discard", `data-path="${esc(f.path)}" aria-label="Änderungen an ${esc(f.path)} verwerfen" title="Änderungen verwerfen …"`, false, "gw-icon-button gw-danger-link") + button(icon("ban"), "file-menu", `data-path="${esc(f.path)}" aria-label="${esc(f.path)} ignorieren" title="Datei oder Ordner ignorieren …"`, false, "gw-icon-button");
+    const extra = f => button(icon("rotate-left"), "discard", `data-path="${esc(f.path)}" aria-label="Änderungen an ${esc(f.path)} verwerfen" title="Änderungen verwerfen …"`, false, "icon ghost gw-danger-link") + button(icon("ban"), "file-menu", `data-path="${esc(f.path)}" aria-label="${esc(f.path)} ignorieren" title="Datei oder Ordner ignorieren …"`, false, "icon ghost");
     const inOperation = w?.operation || count(p, conflict);
-    return `<div class="gw-changes"><section class="gw-change-list"><header class="gw-list-head"><label class="gw-select-all"><input type="checkbox" data-gw-input="selectAll" data-focus-key="gw-check-all" aria-label="Alle Dateien für den Commit auswählen" ${chosen === files.length && files.length ? "checked" : ""} ${!files.length || busy || inOperation ? "disabled" : ""}><strong>${plural(files.length, "Datei", "Dateien")}</strong>${files.length ? `<small>${chosen} ausgewählt</small>` : ""}</label><span>${button(icon("layer-group"), "advanced-mode", 'aria-label="Einzelne Abschnitte vormerken" title="Index-Modus: einzelne Diff-Abschnitte vormerken"', false, "gw-icon-button")}</span></header>
+    return `<div class="gw-changes"><section class="gw-change-list"><header class="gw-list-head"><label class="gw-select-all"><input type="checkbox" data-gw-input="selectAll" data-focus-key="gw-check-all" aria-label="Alle Dateien für den Commit auswählen" ${chosen === files.length && files.length ? "checked" : ""} ${!files.length || busy || inOperation ? "disabled" : ""}><strong>${plural(files.length, "Datei", "Dateien")}</strong>${files.length ? `<small>${chosen} ausgewählt</small>` : ""}</label><span>${button(icon("layer-group"), "advanced-mode", 'aria-label="Einzelne Abschnitte vormerken" title="Index-Modus: einzelne Diff-Abschnitte vormerken"', false, "icon ghost")}</span></header>
       ${files.length > 6 ? `<label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="fileQuery" data-focus-key="gw-file-search" aria-label="Dateien filtern" placeholder="Dateien filtern …" value="${esc(s.fileQuery)}"></label>` : ""}
-      <div class="gw-files" data-gw-scroll="files" aria-label="Dateien für den Commit">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : "Keine Änderungen"}</strong><span>${files.length ? "Anderen Suchbegriff versuchen." : "Öffne das Projekt im Editor, dann erscheinen deine Änderungen hier."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. Die Auswahl gilt für diese Dateien.</p>' : ""}</div>
-      ${inOperation ? operationPanel(p, w) : composer(p)}</section>${diffView(p)}</div>`;
+      <div class="gw-files" data-gw-scroll="files" aria-label="Dateien für den Commit">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : "Keine Änderungen"}</strong><span>${files.length ? "Anderen Suchbegriff versuchen." : "Öffne das Projekt im Editor, dann erscheinen deine Änderungen hier."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. Die Auswahl gilt für diese Dateien.</p>' : ""}</div></section>${diffView(p)}</div>`;
   }
   function indexView(p) {
     const s = session(p.id);
@@ -377,21 +411,20 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (!files.some(f => f.path === s.file)) s.file = files[0]?.path || null;
     const visible = files.filter(f => f.path.toLocaleLowerCase().includes(s.fileQuery.toLocaleLowerCase()));
     const status = f => conflict(f) ? "U" : s.scope === "staged" ? f.indexStatus : f.worktreeStatus;
-    const extra = f => button(icon(s.scope === "staged" ? "minus" : "plus"), s.scope === "staged" ? "unstage-file" : "stage-file", `data-path="${esc(f.path)}" title="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}" aria-label="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}: ${esc(f.path)}"`, false, "gw-icon-button gw-visible");
+    const extra = f => button(icon(s.scope === "staged" ? "minus" : "plus"), s.scope === "staged" ? "unstage-file" : "stage-file", `data-path="${esc(f.path)}" title="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}" aria-label="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}: ${esc(f.path)}"`, false, "icon ghost gw-visible");
     const inOperation = w?.operation || count(p, conflict);
-    return `<div class="gw-changes"><section class="gw-change-list"><div class="gw-advanced-note"><span>${icon("layer-group")} Index-Modus · Abschnitte einzeln vormerken</span>${button("Zur Dateiauswahl", "simple-mode", "", false, "gw-link")}</div>
+    return `<div class="gw-changes"><section class="gw-change-list"><div class="gw-advanced-note"><span>${icon("layer-group")} Index-Modus · Abschnitte einzeln vormerken</span>${button("Zur Dateiauswahl", "simple-mode", "", false, "ghost sm gw-link")}</div>
       <div class="gw-change-switch" aria-label="Änderungen filtern">${button(`Arbeitsbaum <b>${count(p, working)}</b>`, "scope", 'data-value="working"', false, s.scope === "working" ? "active" : "")}${button(`Vorgemerkt <b>${count(p, staged)}</b>`, "scope", 'data-value="staged"', false, s.scope === "staged" ? "active" : "")}</div>
-      <div class="gw-file-list-actions"><span>${plural(files.length, "Datei", "Dateien")}</span>${button(s.scope === "working" ? "Alle vormerken" : "Alle lösen", s.scope === "working" ? "stage-all" : "unstage-all", "", !files.length, "gw-link")}</div>
-      <div class="gw-files" data-gw-scroll="files" aria-label="Geänderte Dateien">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : s.scope === "staged" ? "Noch nichts vorgemerkt" : "Keine lokalen Änderungen"}</strong><span>${s.scope === "staged" ? "Mit + Dateien oder Abschnitte für den nächsten Commit vormerken." : "Hier erscheinen deine Änderungen."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. „Alle vormerken“ erfasst auch weitere Dateien.</p>' : ""}</div>
-      ${inOperation ? operationPanel(p, w) : composer(p)}</section>${diffView(p)}</div>`;
+      <div class="gw-file-list-actions"><span>${plural(files.length, "Datei", "Dateien")}</span>${button(s.scope === "working" ? "Alle vormerken" : "Alle lösen", s.scope === "working" ? "stage-all" : "unstage-all", "", !files.length, "ghost sm gw-link")}</div>
+      <div class="gw-files" data-gw-scroll="files" aria-label="Geänderte Dateien">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : s.scope === "staged" ? "Noch nichts vorgemerkt" : "Keine lokalen Änderungen"}</strong><span>${s.scope === "staged" ? "Mit + Dateien oder Abschnitte für den nächsten Commit vormerken." : "Hier erscheinen deine Änderungen."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. „Alle vormerken“ erfasst auch weitere Dateien.</p>' : ""}</div></section>${diffView(p)}</div>`;
   }
   function patchView(patch, wrap = false) { return `<div class="gw-patch ${wrap ? "wrap" : ""}">${renderPatch(patch)}</div>`; }
   function conflictBar(p, f, w) {
     const rebase = w?.operation === "rebase";
     return `<div class="gw-conflict-bar" role="status">${icon("triangle-exclamation")}<span><strong>Konflikt.</strong> ${rebase ? "Der Ziel-Branch und dein Commit ändern dieselben Zeilen." : "Beide Seiten ändern dieselben Zeilen."}</span>
-      ${button(rebase ? "Ziel-Branch behalten" : `Meine Version behalten`, "resolve-dialog", `data-path="${esc(f.path)}" data-side="ours" title="${rebase ? "Version des Branch, auf den rebased wird (git checkout --ours)" : `Version von ${esc(p.git.branch || "HEAD")} (git checkout --ours)`}"`, false, "gw-small")}
-      ${button(rebase ? "Meinen Commit übernehmen" : "Eingehende Version übernehmen", "resolve-dialog", `data-path="${esc(f.path)}" data-side="theirs" title="${rebase ? "Version aus deinem Commit (git checkout --theirs)" : "Version des integrierten Branch (git checkout --theirs)"}"`, false, "gw-small")}
-      ${button(icon("code") + " Im Editor lösen", "editor", "", !state.capabilities?.editor.available, "gw-small")}${button("Als gelöst markieren", "stage-file", `data-path="${esc(f.path)}" title="Datei ohne Konfliktmarkierungen vormerken"`, false, "gw-small gw-primary")}</div>`;
+      ${button(rebase ? "Ziel-Branch behalten" : `Meine Version behalten`, "resolve-dialog", `data-path="${esc(f.path)}" data-side="ours" title="${rebase ? "Version des Branch, auf den rebased wird (git checkout --ours)" : `Version von ${esc(p.git.branch || "HEAD")} (git checkout --ours)`}"`, false, "sm")}
+      ${button(rebase ? "Meinen Commit übernehmen" : "Eingehende Version übernehmen", "resolve-dialog", `data-path="${esc(f.path)}" data-side="theirs" title="${rebase ? "Version aus deinem Commit (git checkout --theirs)" : "Version des integrierten Branch (git checkout --theirs)"}"`, false, "sm")}
+      ${button(icon("code") + " Im Editor lösen", "editor", "", !state.capabilities?.editor.available, "sm")}${button("Als gelöst markieren", "stage-file", `data-path="${esc(f.path)}" title="Datei ohne Konfliktmarkierungen vormerken"`, false, "sm primary")}</div>`;
   }
   function diffView(p) {
     const s = session(p.id);
@@ -401,11 +434,11 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       const info = syncInfo(p, w);
       const emptyByState = {
         clean: ["check", "Alles synchron", `Arbeitsbaum sauber, ${esc(p.git.branch || "HEAD")} entspricht ${esc(p.git.upstream || "dem Remote")}.`, button(icon("clock-rotate-left") + " Verlauf ansehen", "tab", 'data-value="history"')],
-        ahead: ["arrow-up", `${plural(p.git.ahead, "Commit wartet", "Commits warten")} auf den Push`, `Zuletzt: „${esc(p.git.lastCommit?.subject || "")}“`, button(icon("arrow-up") + " Jetzt pushen", "push", "", false, "gw-primary")],
-        behind: ["arrow-down", `${plural(p.git.behind, "neuer Commit", "neue Commits")} auf ${esc(p.git.upstream || "dem Remote")}`, "Ein Pull übernimmt sie per Fast-forward, ohne Merge-Commit.", button("Was kommt rein?", "compare", `data-branch="${esc(p.git.upstream || "")}"`) + button(icon("arrow-down") + " Pull", "pull", "", false, "gw-primary")],
-        diverged: ["code-compare", "Erst holen, dann pushen", "Nach dem Pull zeigt DevHub, ob Konflikte entstanden sind.", button("Pull …", "pull-dialog", "", false, "gw-primary")],
-        publish: ["cloud-arrow-up", `„${esc(p.git.branch || "")}“ gibt es nur hier`, `Veröffentlichen legt den Branch auf ${esc(p.git.remoteName || "dem Remote")} an.`, button(icon("cloud-arrow-up") + " Veröffentlichen", "push", "", false, "gw-primary")],
-        noremote: ["cloud", "Noch nirgends gesichert", p.git.lastCommit ? `Letzter Commit ${ago(p.git.lastCommit.date)}, nur auf diesem Rechner.` : "Dieses Repository existiert nur lokal.", button(icon("cloud") + " Remote hinzufügen", "remote-add-dialog", "", false, "gw-primary")],
+        ahead: ["arrow-up", `${plural(p.git.ahead, "Commit wartet", "Commits warten")} auf den Push`, `Zuletzt: „${esc(p.git.lastCommit?.subject || "")}“`, button(icon("arrow-up") + " Jetzt pushen", "push", "", false, "primary")],
+        behind: ["arrow-down", `${plural(p.git.behind, "neuer Commit", "neue Commits")} auf ${esc(p.git.upstream || "dem Remote")}`, "Ein Pull übernimmt sie per Fast-forward, ohne Merge-Commit.", button("Was kommt rein?", "compare", `data-branch="${esc(p.git.upstream || "")}"`) + button(icon("arrow-down") + " Pull", "pull", "", false, "primary")],
+        diverged: ["code-compare", "Erst holen, dann pushen", "Nach dem Pull zeigt DevHub, ob Konflikte entstanden sind.", button("Pull …", "pull-dialog", "", false, "primary")],
+        publish: ["cloud-arrow-up", `„${esc(p.git.branch || "")}“ gibt es nur hier`, `Veröffentlichen legt den Branch auf ${esc(p.git.remoteName || "dem Remote")} an.`, button(icon("cloud-arrow-up") + " Veröffentlichen", "push", "", false, "primary")],
+        noremote: ["cloud", "Noch nirgends gesichert", p.git.lastCommit ? `Letzter Commit ${ago(p.git.lastCommit.date)}, nur auf diesem Rechner.` : "Dieses Repository existiert nur lokal.", button(icon("cloud") + " Remote hinzufügen", "remote-add-dialog", "", false, "primary")],
         nocommit: ["code-commit", "Bereit für den ersten Commit", "Sobald Dateien im Projekt liegen, erscheinen sie links.", ""],
         detached: ["code-branch", "Kein Branch aktiv", "Wähle einen Branch, damit Commits einen Platz haben.", button(icon("code-branch") + " Branch wählen", "menu", 'data-value="branch"')],
         operation: ["triangle-exclamation", `${operationName(w?.operation)} läuft`, "Links stehen die betroffenen Dateien.", ""],
@@ -420,7 +453,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const additions = patch.split("\n").filter(l => /^\+(?!\+\+)/.test(l)).length;
     const deletions = patch.split("\n").filter(l => /^-(?!--)/.test(l)).length;
     const status = conflict(f) ? "U" : f.worktreeStatus === "?" ? "A" : f.worktreeStatus !== "." ? f.worktreeStatus : f.indexStatus;
-    const title = `<header class="gw-diff-header"><div><b class="gw-status status-${esc(status)}">${status === "U" ? "!" : status === "?" ? "A" : esc(status)}</b><strong title="${esc(f.path)}">${esc(f.path)}</strong><span class="gw-diff-stats"><b>+${additions}</b><b>−${deletions}</b></span></div><div>${button(icon("text-width"), "wrap", `aria-label="Zeilenumbruch umschalten" title="Lange Zeilen umbrechen" aria-pressed="${s.wrap}"`, false, `gw-icon-button ${s.wrap ? "active" : ""}`)}${button(icon("copy"), "copy-file", 'aria-label="Dateipfad kopieren" title="Dateipfad kopieren"', false, "gw-icon-button")}${button(icon("code"), "editor", 'aria-label="Im Editor öffnen" title="Im Editor öffnen"', !state.capabilities?.editor.available, "gw-icon-button")}${button(icon("ban") + " Ignorieren …", "file-menu", `data-path="${esc(f.path)}"`, false, "gw-link")}${button(icon("rotate-left") + " Verwerfen …", "discard", `data-path="${esc(f.path)}"`, false, "gw-danger-link")}</div></header>`;
+    const title = `<header class="gw-diff-header"><div><b class="gw-status status-${esc(status)}">${status === "U" ? "!" : status === "?" ? "A" : esc(status)}</b><strong title="${esc(f.path)}">${esc(f.path)}</strong><span class="gw-diff-stats"><b>+${additions}</b><b>−${deletions}</b></span></div><div>${button(icon("text-width"), "wrap", `aria-label="Zeilenumbruch umschalten" title="Lange Zeilen umbrechen" aria-pressed="${s.wrap}"`, false, `icon ghost ${s.wrap ? "active" : ""}`)}${button(icon("copy"), "copy-file", 'aria-label="Dateipfad kopieren" title="Dateipfad kopieren"', false, "icon ghost")}${button(icon("code"), "editor", 'aria-label="Im Editor öffnen" title="Im Editor öffnen"', !state.capabilities?.editor.available, "icon ghost")}${button(icon("ban") + " Ignorieren …", "file-menu", `data-path="${esc(f.path)}"`, false, "ghost sm gw-link")}${button(icon("rotate-left") + " Verwerfen …", "discard", `data-path="${esc(f.path)}"`, false, "ghost sm gw-danger-link")}</div></header>`;
     let content;
     if (result?.error) content = resourceError(result);
     else if (!result) content = empty("spinner fa-spin", "Diff wird geladen", "Änderungen werden eingelesen …");
@@ -430,9 +463,9 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       const start = patch.indexOf("\n@@ ");
       const hunks = start < 0 ? [] : patch.slice(start + 1).split(/(?=^@@ )/m);
       const canHunk = s.advanced && !section.truncated && !/^(old|new) mode /m.test(patch) && !f.originalPath && !conflict(f) && ["M", "."].includes(f.indexStatus) && ["M", "."].includes(f.worktreeStatus) && hunks.length;
-      content = canHunk ? hunks.map((hunk, index) => `<section class="gw-hunk"><header><span>Abschnitt ${index + 1} von ${hunks.length}</span>${button(icon(s.scope === "staged" ? "minus" : "plus") + (s.scope === "staged" ? " Abschnitt lösen" : " Abschnitt vormerken"), "hunk", `data-index="${index}"`, false, "gw-link")}</header>${patchView(hunk, s.wrap)}</section>`).join("") : patchView(patch, s.wrap);
+      content = canHunk ? hunks.map((hunk, index) => `<section class="gw-hunk"><header><span>Abschnitt ${index + 1} von ${hunks.length}</span>${button(icon(s.scope === "staged" ? "minus" : "plus") + (s.scope === "staged" ? " Abschnitt lösen" : " Abschnitt vormerken"), "hunk", `data-index="${index}"`, false, "ghost sm gw-link")}</header>${patchView(hunk, s.wrap)}</section>`).join("") : patchView(patch, s.wrap);
     }
-    const footer = conflict(f) ? "" : `<footer class="gw-diff-footer"><span>${s.advanced ? (s.scope === "staged" ? "Index · Inhalt des nächsten Commits" : "Arbeitsbaum") : s.excluded.has(f.path) ? "Vom nächsten Commit ausgeschlossen" : "Im nächsten Commit enthalten"}</span>${s.advanced ? button(s.scope === "staged" ? "Datei aus Index lösen" : "Datei in Index aufnehmen", s.scope === "staged" ? "unstage-file" : "stage-file", `data-path="${esc(f.path)}"`, false, "gw-link") : button(s.excluded.has(f.path) ? "In Commit aufnehmen" : "Von Commit ausschließen", "toggle-include", `data-path="${esc(f.path)}"`, false, "gw-link")}</footer>`;
+    const footer = conflict(f) ? "" : `<footer class="gw-diff-footer"><span>${s.advanced ? (s.scope === "staged" ? "Index · Inhalt des nächsten Commits" : "Arbeitsbaum") : s.excluded.has(f.path) ? "Vom nächsten Commit ausgeschlossen" : "Im nächsten Commit enthalten"}</span>${s.advanced ? button(s.scope === "staged" ? "Datei aus Index lösen" : "Datei in Index aufnehmen", s.scope === "staged" ? "unstage-file" : "stage-file", `data-path="${esc(f.path)}"`, false, "ghost sm gw-link") : button(s.excluded.has(f.path) ? "In Commit aufnehmen" : "Von Commit ausschließen", "toggle-include", `data-path="${esc(f.path)}"`, false, "ghost sm gw-link")}</footer>`;
     return `<section class="gw-diff">${title}${conflict(f) ? conflictBar(p, f, w) : ""}<div class="gw-diff-content" data-gw-scroll="diff">${content}${section?.truncated ? '<p class="gw-limit">Großer Diff gekürzt. Für den vollständigen Inhalt den Editor öffnen.</p>' : ""}</div>${footer}</section>`;
   }
 
@@ -443,11 +476,9 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const detail = s.commit ? data(p.id, `commit:${s.commit}:${s.historyFile}`) : null;
     const current = history?.commits?.find(c => c.hash === s.commit);
     const detailPatch = detail?.patch;
-    return `<div class="gw-history"><aside class="gw-history-list"><label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="historyQuery" data-focus-key="gw-history-search" aria-label="Commits durchsuchen" placeholder="Nachricht suchen …" value="${esc(s.historyQuery)}"></label><label class="gw-history-all"><input type="checkbox" data-gw-input="historyAll" ${s.historyAll ? "checked" : ""}> Alle Branches anzeigen</label><div class="gw-commits" data-gw-scroll="commits">${resourceError(history)}
-      ${p.git.dirty && !s.historyQuery ? `<button type="button" class="gw-history-row gw-history-pending" data-gw="tab" data-value="changes"><span class="gw-graph-node pending">${icon("pen-to-square")}</span><span><strong>${plural(p.git.changedFiles, "Änderung", "Änderungen")}, noch nicht committet</strong><small>Zu den Änderungen wechseln</small></span></button>` : ""}
-      ${history?.commits?.map((c, index) => `<button type="button" data-gw="commit-detail" data-hash="${c.hash}" class="gw-history-row ${s.commit === c.hash ? "active" : ""}" aria-pressed="${s.commit === c.hash}"><span class="gw-graph-node ${c.parents.length > 1 ? "merge" : ""}"><span class="gw-avatar" title="${esc(c.author)}">${esc(initials(c.author))}</span></span><span><strong>${esc(c.subject)}</strong><small>${esc(c.author)} · ${ago(c.date)} · <code>${esc(c.shortHash)}</code>${index === 0 && !s.historyAll && p.git.branch ? ` <em class="gw-ref">${esc(p.git.branch)}</em>` : ""}${c.parents.length > 1 ? ' <em class="gw-ref merge">Merge</em>' : ""}</small></span></button>`).join("") || (!history ? '<p class="gw-list-empty">Verlauf wird geladen …</p>' : '<p class="gw-list-empty">Keine Commits gefunden.</p>')}</div>${history?.hasMore ? button("Weitere Commits laden", "history-more", "", pendingReads.has(key(p.id, "history-more")), "gw-history-more") : ""}</aside>
+    return `<div class="gw-history">
       <section class="gw-history-detail">${detail?.error ? resourceError(detail) : detail ? `<header class="gw-commit-detail-header"><div class="gw-commit-caption"><span class="gw-avatar">${esc(initials(detail.author))}</span><span>${esc(detail.author)} · ${formatDate(detail.date)}</span><button type="button" class="gw-hash" data-gw="copy-hash" title="Vollständigen Commit-Hash kopieren">${esc(detail.shortHash)} ${icon("copy")}</button>${detail.parents.length > 1 ? '<span class="gw-badge">Merge</span>' : ""}</div><h3>${esc(detail.subject)}</h3>${detail.body ? `<pre class="gw-commit-body">${esc(detail.body)}</pre>` : ""}<div class="gw-inline-actions">${button(icon("rotate-left") + " Revert …", "revert-dialog", `data-hash="${detail.hash}"`, p.git.dirty || detail.parents.length > 1)}${button(icon("code-commit") + " Cherry-pick …", "cherry-pick-dialog", `data-hash="${detail.hash}"`, p.git.dirty || detail.parents.length > 1)}${button(icon("tag") + " Tag erstellen …", "create-tag-dialog", `data-hash="${detail.hash}"`)}</div></header>
-      <label class="gw-commit-file-select"><span>${icon("file-lines")} ${plural(detail.files.length, "Datei", "Dateien")}</span><select data-gw-input="historyFile" aria-label="Datei im Commit auswählen"><option value="">Alle ${detail.files.length} Dateien</option>${detail.files.map(f => `<option value="${esc(f.path)}" ${s.historyFile === f.path ? "selected" : ""}>${esc(f.status)} · ${esc(f.path)}</option>`).join("")}</select></label><div class="gw-diff-content" data-gw-scroll="history-diff">${detailPatch ? patchView(detailPatch, s.wrap) : empty("file-lines", "Kein Text-Diff", "Für diese Auswahl ist kein Textvergleich verfügbar.")}${detail.truncated ? '<p class="gw-limit">Großer Commit-Diff wurde gekürzt.</p>' : ""}</div>` : empty(current ? "spinner fa-spin" : "clock-rotate-left", current ? "Commit wird geladen" : "Deine Projektgeschichte", "Wähle einen Commit, um Nachricht, Dateien und Änderungen zu prüfen.")}</section></div>`;
+      <label class="gw-commit-file-select"><span>${icon("file-lines")} ${plural(detail.files.length, "Datei", "Dateien")}</span><select data-gw-input="historyFile" aria-label="Datei im Commit auswählen"><option value="">Alle ${detail.files.length} Dateien</option>${detail.files.map(f => `<option value="${esc(f.path)}" ${s.historyFile === f.path ? "selected" : ""}>${esc(f.status)} · ${esc(f.path)}</option>`).join("")}</select></label><div class="gw-diff-content" data-gw-scroll="history-diff">${detailPatch ? patchView(detailPatch, s.wrap) : empty("file-lines", "Kein Text-Diff", "Für diese Auswahl ist kein Textvergleich verfügbar.")}${detail.truncated ? '<p class="gw-limit">Großer Commit-Diff wurde gekürzt.</p>' : ""}</div>` : empty(current ? "spinner fa-spin" : "clock-rotate-left", current ? "Commit wird geladen" : "Deine Projektgeschichte", "Wähle am Faden einen Commit, um Nachricht, Dateien und Änderungen zu prüfen.")}</section></div>`;
   }
   function branchView(p, w) {
     const s = session(p.id);
@@ -459,8 +490,8 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
         <p class="gw-card-note">Diese lokalen Branches werden nicht mehr gebraucht. Gemergte lassen sich ohne Verlust löschen.</p>
         ${stale.map(b => `<label class="gw-cleanup-row"><input type="checkbox" data-gw-input="cleanupBranch" data-branch="${esc(b.name)}" ${cleanupChosen(s, b) ? "checked" : ""} ${busy ? "disabled" : ""}><span class="gw-row-copy"><strong>${esc(b.name)}</strong><small class="${b.mergedInto ? "" : "gw-warn-text"}">${b.mergedInto ? `in ${esc(b.mergedInto)} enthalten` : "Remote-Branch gelöscht, aber nicht gemergt. Seine Commits gehen beim Löschen verloren."}</small></span><small>${formatDate(b.lastCommitDate)}</small></label>`).join("")}
         <footer>${button(icon("trash-can") + (picked.length ? ` ${plural(picked.length, "Branch", "Branches")} löschen …` : " Nichts ausgewählt"), "cleanup-dialog", "", !picked.length, "gw-danger-soft")}</footer></section>` : "";
-    const row = b => `<article class="gw-branch-row"><span class="gw-branch-glyph ${b.current ? "current" : ""}">${icon(b.remote ? "cloud" : "code-branch")}</span><div class="gw-row-copy"><strong>${esc(b.name)} ${b.current ? '<span class="gw-badge">Aktuell</span>' : ""}</strong><small>${b.upstream ? `Verfolgt ${esc(b.upstream)} · ` : ""}${formatDate(b.lastCommitDate)}</small></div><div class="gw-row-actions">${!b.current ? button(b.remote ? "Lokal auschecken" : "Wechseln", b.remote ? "checkout-remote" : "checkout", `data-branch="${esc(b.name)}"`) + button("Vergleichen", "compare", `data-branch="${esc(b.name)}"`) : ""}${!b.current && p.git.branch ? button("Integrieren …", "integrate-dialog", `data-branch="${esc(b.name)}"`, p.git.dirty || !!w?.operation) : ""}${!b.remote ? button(icon("pen"), "rename-branch-dialog", `data-branch="${esc(b.name)}" aria-label="Branch ${esc(b.name)} umbenennen" title="Branch umbenennen"`, false, "gw-icon-button") : ""}${!b.current && !b.remote ? button(icon("trash-can"), "delete-branch-dialog", `data-branch="${esc(b.name)}" aria-label="Branch ${esc(b.name)} löschen" title="Zusammengeführten Branch löschen"`, false, "gw-icon-button gw-danger-link") : ""}</div></article>`;
-    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Branches</h3><p>Arbeitsstände wechseln, vergleichen und zusammenführen. Zum schnellen Wechseln reicht das Branch-Menü im Kopf.</p></div>${button(icon("plus") + " Neuer Branch", "create-branch-dialog", "", false, "gw-primary")}</header><label class="gw-search gw-management-search">${icon("magnifying-glass")}<input type="search" data-gw-input="branchQuery" data-focus-key="gw-branch-search" aria-label="Branches durchsuchen" placeholder="Branch suchen …" value="${esc(s.branchQuery)}"></label>${resourceError(w)}
+    const row = b => `<article class="gw-branch-row"><span class="gw-branch-glyph ${b.current ? "current" : ""}">${icon(b.remote ? "cloud" : "code-branch")}</span><div class="gw-row-copy"><strong>${esc(b.name)} ${b.current ? '<span class="gw-badge">Aktuell</span>' : ""}</strong><small>${b.upstream ? `Verfolgt ${esc(b.upstream)} · ` : ""}${formatDate(b.lastCommitDate)}</small></div><div class="gw-row-actions">${!b.current ? button(b.remote ? "Lokal auschecken" : "Wechseln", b.remote ? "checkout-remote" : "checkout", `data-branch="${esc(b.name)}"`) + button("Vergleichen", "compare", `data-branch="${esc(b.name)}"`) : ""}${!b.current && p.git.branch ? button("Integrieren …", "integrate-dialog", `data-branch="${esc(b.name)}"`, p.git.dirty || !!w?.operation) : ""}${!b.remote ? button(icon("pen"), "rename-branch-dialog", `data-branch="${esc(b.name)}" aria-label="Branch ${esc(b.name)} umbenennen" title="Branch umbenennen"`, false, "icon ghost") : ""}${!b.current && !b.remote ? button(icon("trash-can"), "delete-branch-dialog", `data-branch="${esc(b.name)}" aria-label="Branch ${esc(b.name)} löschen" title="Zusammengeführten Branch löschen"`, false, "icon ghost gw-danger-link") : ""}</div></article>`;
+    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Branches</h3><p>Arbeitsstände wechseln, vergleichen und zusammenführen. Zum schnellen Wechseln reicht das Branch-Menü im Kopf.</p></div>${button(icon("plus") + " Neuer Branch", "create-branch-dialog", "", false, "primary")}</header><label class="gw-search gw-management-search">${icon("magnifying-glass")}<input type="search" data-gw-input="branchQuery" data-focus-key="gw-branch-search" aria-label="Branches durchsuchen" placeholder="Branch suchen …" value="${esc(s.branchQuery)}"></label>${resourceError(w)}
       ${cleanup}${s.comparison ? `<section class="gw-card gw-comparison"><header><div><h4>Änderungen aus ${esc(s.comparison)}</h4><p>Vergleich seit dem gemeinsamen Ausgangscommit mit ${esc(p.git.branch || "HEAD")}.</p></div>${button("Schließen", "close-comparison")}</header>${resourceError(data(p.id, `compare:${s.comparison}`))}${data(p.id, `compare:${s.comparison}`)?.patch ? patchView(data(p.id, `compare:${s.comparison}`).patch) : '<p class="gw-card-note">Keine Textänderungen oder Vergleich wird geladen …</p>'}</section>` : ""}
       ${[false, true].map(remote => `<section class="gw-card"><header><h4>${remote ? "Remote-Branches" : "Lokale Branches"}</h4><span>${branches.filter(b => !!b.remote === remote).length}</span></header>${branches.filter(b => !!b.remote === remote).map(row).join("") || `<p class="gw-card-note">${remote ? "Keine Remote-Branches. Mit Fetch den aktuellen Stand abrufen." : "Keine passenden lokalen Branches."}</p>`}</section>`).join("")}</section>`;
   }
@@ -469,14 +500,14 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const s = session(p.id);
     const current = w?.stashes?.find(stash => stash.hash === s.stash);
     const patch = current ? data(p.id, `stash:${current.hash}`) : null;
-    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Stashes</h3><p>Änderungen zwischenspeichern und später weiterarbeiten.</p></div>${button(icon("plus") + " Änderungen sichern", "stash-save-dialog", "", !p.git.dirty || !p.git.lastCommit || !!count(p, conflict), "gw-primary")}</header>${resourceError(w)}${w?.stashes?.length ? `<div class="gw-card">${w.stashes.map(stash => `<article class="gw-stash-row"><span class="gw-branch-glyph">${icon("box-archive")}</span><div class="gw-row-copy"><strong>${esc(stash.subject)}</strong><small>${esc(stash.ref)} · ${formatDate(stash.date)}</small></div><div class="gw-row-actions">${button("Ansehen", "stash-detail", `data-hash="${stash.hash}"`)}${button("Anwenden …", "stash-apply-dialog", `data-hash="${stash.hash}"`, p.git.dirty)}${button(icon("trash-can"), "stash-drop-dialog", `data-hash="${stash.hash}" aria-label="Stash löschen: ${esc(stash.subject)}" title="Stash löschen"`, false, "gw-icon-button gw-danger-link")}</div></article>`).join("")}</div>` : empty("box-archive", "Platz für deinen Zwischenstand", "Sichere offene Änderungen inklusive neuer Dateien, um mit einem sauberen Arbeitsbaum auf einem anderen Branch weiterzuarbeiten.")}${current ? `<section class="gw-card gw-comparison"><header><h4>${esc(current.subject)}</h4></header>${resourceError(patch)}${patch?.patch ? patchView(patch.patch) : '<p class="gw-card-note">Diff wird geladen oder enthält keine Textänderungen.</p>'}${patch?.truncated ? '<p class="gw-limit">Großer Stash-Diff gekürzt.</p>' : ""}</section>` : ""}</section>`;
+    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Stashes</h3><p>Änderungen zwischenspeichern und später weiterarbeiten.</p></div>${button(icon("plus") + " Änderungen sichern", "stash-save-dialog", "", !p.git.dirty || !p.git.lastCommit || !!count(p, conflict), "primary")}</header>${resourceError(w)}${w?.stashes?.length ? `<div class="gw-card">${w.stashes.map(stash => `<article class="gw-stash-row"><span class="gw-branch-glyph">${icon("box-archive")}</span><div class="gw-row-copy"><strong>${esc(stash.subject)}</strong><small>${esc(stash.ref)} · ${formatDate(stash.date)}</small></div><div class="gw-row-actions">${button("Ansehen", "stash-detail", `data-hash="${stash.hash}"`)}${button("Anwenden …", "stash-apply-dialog", `data-hash="${stash.hash}"`, p.git.dirty)}${button(icon("trash-can"), "stash-drop-dialog", `data-hash="${stash.hash}" aria-label="Stash löschen: ${esc(stash.subject)}" title="Stash löschen"`, false, "icon ghost gw-danger-link")}</div></article>`).join("")}</div>` : empty("box-archive", "Platz für deinen Zwischenstand", "Sichere offene Änderungen inklusive neuer Dateien, um mit einem sauberen Arbeitsbaum auf einem anderen Branch weiterzuarbeiten.")}${current ? `<section class="gw-card gw-comparison"><header><h4>${esc(current.subject)}</h4></header>${resourceError(patch)}${patch?.patch ? patchView(patch.patch) : '<p class="gw-card-note">Diff wird geladen oder enthält keine Textänderungen.</p>'}${patch?.truncated ? '<p class="gw-limit">Großer Stash-Diff gekürzt.</p>' : ""}</section>` : ""}</section>`;
   }
   function tagsView(p, w) {
-    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Tags & Releases</h3><p>Versionen markieren und einzelne Tags veröffentlichen.</p></div>${button(icon("plus") + " Neues Tag", "create-tag-dialog", "", !p.git.lastCommit, "gw-primary")}</header>${resourceError(w)}${w?.tags?.length ? `<section class="gw-card">${w.tags.map(tag => `<article class="gw-tag-row"><span class="gw-branch-glyph">${icon("tag")}</span><div class="gw-row-copy"><strong>${esc(tag.name)}</strong><small>${esc(tag.subject)} · ${formatDate(tag.date)}</small></div><div class="gw-row-actions">${button(icon("arrow-up") + " Veröffentlichen …", "push-tag-dialog", `data-name="${esc(tag.name)}"`, !w.remotes.length)}${button(icon("trash-can"), "delete-tag-dialog", `data-name="${esc(tag.name)}" aria-label="Lokales Tag ${esc(tag.name)} löschen" title="Lokales Tag löschen"`, false, "gw-icon-button gw-danger-link")}</div></article>`).join("")}</section>` : empty("tags", "Meilensteine festhalten", "Erstelle ein Tag auf dem aktuellen Commit oder wähle einen Commit im Verlauf.")}</section>`;
+    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Tags & Releases</h3><p>Versionen markieren und einzelne Tags veröffentlichen.</p></div>${button(icon("plus") + " Neues Tag", "create-tag-dialog", "", !p.git.lastCommit, "primary")}</header>${resourceError(w)}${w?.tags?.length ? `<section class="gw-card">${w.tags.map(tag => `<article class="gw-tag-row"><span class="gw-branch-glyph">${icon("tag")}</span><div class="gw-row-copy"><strong>${esc(tag.name)}</strong><small>${esc(tag.subject)} · ${formatDate(tag.date)}</small></div><div class="gw-row-actions">${button(icon("arrow-up") + " Veröffentlichen …", "push-tag-dialog", `data-name="${esc(tag.name)}"`, !w.remotes.length)}${button(icon("trash-can"), "delete-tag-dialog", `data-name="${esc(tag.name)}" aria-label="Lokales Tag ${esc(tag.name)} löschen" title="Lokales Tag löschen"`, false, "icon ghost gw-danger-link")}</div></article>`).join("")}</section>` : empty("tags", "Meilensteine festhalten", "Erstelle ein Tag auf dem aktuellen Commit oder wähle einen Commit im Verlauf.")}</section>`;
   }
   function settingsView(p, w) {
-    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Repository</h3><p>Remotes, Commit-Identität und Werkzeuge für ${esc(p.name)}.</p></div>${button(icon("folder-open") + " Ordner öffnen", "folder")}</header>${resourceError(w)}<div class="gw-settings-grid"><section class="gw-card"><header><h4>${icon("cloud")} Remotes</h4>${button(icon("plus") + " Hinzufügen", "remote-add-dialog")}</header>${w?.remotes?.map(remote => `<article class="gw-remote-row"><div class="gw-row-copy"><strong>${esc(remote.name)}</strong><code title="${esc(remote.url)}">${esc(remote.url)}</code></div><div class="gw-row-actions">${button(icon("pen"), "remote-edit-dialog", `data-name="${esc(remote.name)}" aria-label="Remote ${esc(remote.name)} bearbeiten"`, false, "gw-icon-button")}${button(icon("trash-can"), "remote-remove-dialog", `data-name="${esc(remote.name)}" aria-label="Remote ${esc(remote.name)} entfernen"`, false, "gw-icon-button gw-danger-link")}</div></article>`).join("") || '<p class="gw-card-note">Noch kein Remote eingerichtet. Verbinde ein Repository, um Commits zu synchronisieren.</p>'}</section>
-      <section class="gw-card"><header><h4>${icon("circle-user")} Commit-Identität</h4><span>Nur dieses Repository</span></header><form class="gw-settings-form" data-gw-form="identity">${field("Name", "name", w?.identity?.name, 'required maxlength="200" autocomplete="name"')}${field("E-Mail-Adresse", "email", w?.identity?.email, 'type="email" required maxlength="200" autocomplete="email"')}<p>Diese Identität erscheint in neu erstellten Commits.</p><button class="gw-button" ${busy || !w || w.error ? "disabled" : ""}>Identität speichern</button></form></section>
+    return `<section class="gw-management"><header class="gw-section-heading"><div><h3>Repository</h3><p>Remotes, Commit-Identität und Werkzeuge für ${esc(p.name)}.</p></div>${button(icon("folder-open") + " Ordner öffnen", "folder")}</header>${resourceError(w)}<div class="gw-settings-grid"><section class="gw-card"><header><h4>${icon("cloud")} Remotes</h4>${button(icon("plus") + " Hinzufügen", "remote-add-dialog")}</header>${w?.remotes?.map(remote => `<article class="gw-remote-row"><div class="gw-row-copy"><strong>${esc(remote.name)}</strong><code title="${esc(remote.url)}">${esc(remote.url)}</code></div><div class="gw-row-actions">${button(icon("pen"), "remote-edit-dialog", `data-name="${esc(remote.name)}" aria-label="Remote ${esc(remote.name)} bearbeiten"`, false, "icon ghost")}${button(icon("trash-can"), "remote-remove-dialog", `data-name="${esc(remote.name)}" aria-label="Remote ${esc(remote.name)} entfernen"`, false, "icon ghost gw-danger-link")}</div></article>`).join("") || '<p class="gw-card-note">Noch kein Remote eingerichtet. Verbinde ein Repository, um Commits zu synchronisieren.</p>'}</section>
+      <section class="gw-card"><header><h4>${icon("circle-user")} Commit-Identität</h4><span>Nur dieses Repository</span></header><form class="gw-settings-form" data-gw-form="identity">${field("Name", "name", w?.identity?.name, 'required maxlength="200" autocomplete="name"')}${field("E-Mail-Adresse", "email", w?.identity?.email, 'type="email" required maxlength="200" autocomplete="email"')}<p>Diese Identität erscheint in neu erstellten Commits.</p><button class="wb-btn" ${busy || !w || w.error ? "disabled" : ""}>Identität speichern</button></form></section>
       <section class="gw-card"><header><h4>${icon("rotate-left")} Letzter Commit</h4></header><div class="gw-settings-form"><strong>${esc(p.git.lastCommit?.subject || "Noch keine Commits")}</strong><p>Den letzten lokalen Commit zurücknehmen. Seine Änderungen bleiben im Index vorgemerkt.</p>${button("Letzten Commit zurücknehmen …", "undo-dialog", "", !p.git.lastCommit || !p.git.branch || (!!p.git.upstream && !p.git.ahead) || !!w?.operation)}</div></section>
       <section class="gw-card"><header><h4>${icon("list-check")} Aktivität dieser Sitzung</h4></header><div class="gw-activity">${activity.filter(a => a.id === p.id).slice(0, 12).map(a => `<div class="${a.error ? "error" : ""}">${icon(a.error ? "circle-exclamation" : "circle-check")}<span>${esc(a.message)}</span><time>${a.time}</time></div>`).join("") || '<p class="gw-card-note">Git-Aktionen und ihre Ergebnisse erscheinen hier.</p>'}</div></section></div></section>`;
   }
@@ -501,30 +532,36 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     return `<div class="gw-board-gh">${pulls}${ci}</div>`;
   }
 
-  // Overview: every repository as a card with its state, the commit activity of the last 30 days and the one action that is due.
+  // Übersicht: der Planet ist das Remote. Repositories, die dich brauchen, hängen an einer Leine am Planeten:
+  // blaue Perlen am Repository sind Commits, die noch bei dir liegen, weiße am Planeten warten dort auf dich.
+  // Saubere Repositories stehen ruhig auf den äußeren Bahnen und zeigen ihre Einzelheiten unter dem Zeiger.
+  // layoutOverview setzt alles auf die Bögen.
   function overviewView(repositories) {
     const conflicts = p => p.git.files.some(conflict);
     const kind = p => conflicts(p) ? "conflict" : !p.git.remoteName ? "noremote" : !p.git.upstream && p.git.lastCommit ? "publish" : p.git.ahead && p.git.behind ? "diverged" : p.git.behind ? "behind" : p.git.ahead ? "ahead" : "clean";
-    const filters = { all: () => true, changed: p => p.git.dirty, ahead: p => p.git.ahead > 0 || kind(p) === "publish", behind: p => p.git.behind > 0, noremote: p => !p.git.remoteName };
     const q = state.gitQuery.toLocaleLowerCase();
     const matches = p => `${p.name} ${p.relativePath} ${p.git?.branch || ""}`.toLocaleLowerCase().includes(q);
-    const rows = repositories.filter(p => matches(p) && (filters[overviewFilter] || filters.all)(p));
-    const filterChips = [["all", "Alle"], ["changed", "Geändert"], ["ahead", "Ungepusht"], ["behind", "Hinterher"], ["noremote", "Ohne Remote"]]
-      .map(([value, label]) => [value, label, repositories.filter(filters[value]).length])
-      .filter(([value, , total]) => value === "all" || total > 0 || value === overviewFilter);
+    const wants = p => needsAttention(p) || ["conflict", "publish"].includes(kind(p));
+    const need = repositories.filter(p => matches(p) && wants(p));
+    const calm = repositories.filter(p => matches(p) && !wants(p));
+    const withoutGit = state.projects.filter(p => !p.git && matches(p));
     const pushable = repositories.filter(p => p.git.remoteName && p.git.branch && p.git.lastCommit && (p.git.ahead || !p.git.upstream) && !p.git.behind);
     const latestFetch = repositories.map(p => p.git.lastFetchAt).filter(Boolean).sort().pop();
-    const withoutGit = overviewFilter === "all" ? state.projects.filter(p => !p.git && matches(p)) : [];
-    const chip = p => ({ conflict: `<span class="gw-chip tone-danger">${icon("triangle-exclamation")} Konflikt</span>`, noremote: '<span class="gw-chip tone-neutral">kein Remote</span>', publish: '<span class="gw-chip tone-info">unveröffentlicht</span>', diverged: `<span class="gw-chip tone-danger">${icon("arrow-up")}${p.git.ahead} ${icon("arrow-down")}${p.git.behind}</span>`, behind: `<span class="gw-chip tone-warn">${icon("arrow-down")} ${p.git.behind} hinterher</span>`, ahead: `<span class="gw-chip tone-info">${icon("arrow-up")} ${p.git.ahead} ungepusht</span>`, clean: '<span class="gw-chip tone-ok">synchron</span>' })[kind(p)];
-    const stateChips = p => `${p.git.dirty ? `<span class="gw-chip tone-warn">${plural(p.git.changedFiles, "Datei", "Dateien")}</span>` : ""}${p.git.dirty && kind(p) === "clean" ? "" : chip(p)}`;
-    const tone = p => { const k = kind(p); return k === "conflict" || k === "diverged" ? "danger" : p.git.dirty ? "warn" : k === "ahead" || k === "publish" ? "info" : k === "behind" ? "warn" : k === "noremote" ? "neutral" : "ok"; };
+    const tone = p => { const k = kind(p); return k === "conflict" || k === "diverged" ? "danger" : p.git.dirty ? "warn" : k === "ahead" || k === "publish" ? "info" : "neutral"; };
+    const say = p => {
+      const g = p.git; const k = kind(p);
+      if (k === "conflict") return "Konflikt";
+      const parts = [g.dirty ? `${g.changedFiles} geändert` : "", k === "diverged" ? `${g.ahead} voraus, ${g.behind} zurück` : k === "ahead" ? `${g.ahead} ${g.ahead === 1 ? "wartet" : "warten"}${g.dirty ? "" : " auf Push"}` : k === "behind" ? `${plural(g.behind, "neuer", "neue")} am Remote` : k === "publish" ? "nicht veröffentlicht" : ""];
+      return parts.filter(Boolean).join(" · ");
+    };
     const quick = p => {
       const k = kind(p);
-      if (k === "conflict" || k === "diverged" || k === "noremote") return button(k === "noremote" ? "Remote …" : "Öffnen", "repository", `data-id="${p.id}"`);
-      if (p.git.dirty) return button(icon("code-commit") + " Committen", "repository", `data-id="${p.id}"`, false, "gw-primary");
-      if (k === "ahead" || k === "publish") return button(icon("arrow-up") + (k === "publish" ? " Veröffentlichen" : " Push"), "ov-action", `data-id="${p.id}" data-action="push"`, false, "gw-primary");
-      if (k === "behind") return button(icon("arrow-down") + " Pull", "ov-action", `data-id="${p.id}" data-action="pull"`);
-      return button(icon("arrows-rotate") + " Fetch", "ov-action", `data-id="${p.id}" data-action="fetch"`, !p.git.remoteName, "gw-quiet");
+      if (k === "conflict" || k === "diverged") return button(k === "conflict" ? "Lösen" : "Zusammenführen", "repository", `data-id="${p.id}"`, false, "sm gw-tint tone-danger");
+      if (p.git.dirty) return button("Committen", "repository", `data-id="${p.id}"`, false, "sm gw-tint tone-warn");
+      if (k === "ahead" || k === "publish") return button(icon("arrow-up") + (k === "publish" ? " Veröffentlichen" : " Push"), "ov-action", `data-id="${p.id}" data-action="push"`, false, "sm gw-tint tone-info");
+      if (k === "behind") return button(icon("arrow-down") + " Pull", "ov-action", `data-id="${p.id}" data-action="pull"`, false, "sm");
+      if (k === "noremote") return button("Remote …", "repository", `data-id="${p.id}"`, false, "sm");
+      return button(icon("arrows-rotate") + " Fetch", "ov-action", `data-id="${p.id}" data-action="fetch"`, false, "sm");
     };
     // 30 Balken, einer pro Tag; die letzte Woche ist hervorgehoben.
     const spark = p => {
@@ -534,27 +571,122 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       return `<svg class="gw-spark" viewBox="0 0 300 32" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
     };
     const total = p => (p.git.activity || []).reduce((sum, n) => sum + n, 0);
-    const stale = p => p.git.lastCommit && Date.now() - new Date(p.git.lastCommit.date).getTime() > 30 * 86400000;
-    const card = p => `<article class="gw-board-card tone-${tone(p)} ${stale(p) ? "stale" : ""}">
-        <header><span class="gw-board-dot" aria-hidden="true"></span><button type="button" class="gw-board-name" data-gw="repository" data-id="${p.id}" title="${esc(p.name)} öffnen">${esc(p.name)}</button><span class="gw-board-chips">${stateChips(p)}</span></header>
-        <div class="gw-board-meta"><code>${esc(p.relativePath)} · ${esc(p.git.branch || "detached")}</code><small>${plural(total(p), "Commit", "Commits")} in 30 Tagen</small></div>
-        ${spark(p)}
-        <p class="gw-board-commit" title="${esc(p.git.lastCommit?.subject || "")}">${p.git.lastCommit ? esc(p.git.lastCommit.subject) : '<span class="gw-muted">Noch kein Commit</span>'}</p>
-        ${transfers.has(p.id) ? `<div class="gw-board-progress">${transferView(p.id)}</div>` : githubLine(p)}
-        <footer><span>${p.git.lastCommit ? ago(p.git.lastCommit.date) : ""}</span>${p.git.staleBranches?.length ? button(`${icon("broom")} ${plural(p.git.staleBranches.length, "alter Branch", "alte Branches")}`, "cleanup-branches", `data-id="${p.id}" title="Aufräumen: ${esc(p.git.staleBranches.join(", "))}"`, false, "gw-link gw-board-stale") : ""}${quick(p)}</footer>
-      </article>`;
+    const beads = (n, cls) => `<i class="${cls}"></i>`.repeat(Math.min(n, 6));
+    const needEntry = p => `<article class="gw-need tone-${tone(p)}">
+        <span class="gw-leash" aria-hidden="true">${beads(p.git.ahead, "out")}${beads(p.git.behind, "in")}</span>
+        <button type="button" class="gw-need-icon" data-gw="repository" data-id="${p.id}" tabindex="-1" aria-hidden="true">${projectIcon(p)}</button>
+        <div class="gw-need-text"><button type="button" class="gw-need-name" data-gw="repository" data-id="${p.id}" title="${esc(p.name)} öffnen">${esc(projectTitle(p))}</button><small><code>${esc(p.git.branch || "detached")}</code> · <span>${esc(say(p))}</span></small>${transfers.has(p.id) ? transferView(p.id) : githubLine(p)}</div>
+        ${quick(p)}</article>`;
+    const card = p => `<div class="gw-calm-card" role="group" aria-label="${esc(p.name)}"><strong>${esc(p.name)}</strong><code>${esc(p.relativePath)} · ${esc(p.git.branch || "detached")}</code>
+        ${spark(p)}<p title="${esc(p.git.lastCommit?.subject || "")}">${p.git.lastCommit ? esc(p.git.lastCommit.subject) : "Noch kein Commit"}</p>${githubLine(p)}
+        <footer><span>${p.git.lastCommit ? ago(p.git.lastCommit.date) : ""} · ${total(p)} in 30 Tagen${kind(p) === "noremote" ? " · kein Remote" : ""}</span>${p.git.staleBranches?.length ? button(`${icon("broom")} ${p.git.staleBranches.length}`, "cleanup-branches", `data-id="${p.id}" title="Aufräumen: ${esc(p.git.staleBranches.join(", "))}"`, false, "sm ghost") : ""}${quick(p)}</footer></div>`;
+    const calmEntry = p => `<div class="gw-calm-repo"><button type="button" class="gw-calm-name" data-gw="repository" data-id="${p.id}">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button>${card(p)}</div>`;
+    const noGitEntry = p => `<div class="gw-calm-repo nogit"><button type="button" class="gw-calm-name" data-gw="init-dialog" data-id="${p.id}" title="Noch kein Git-Repository">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button><div class="gw-calm-card"><strong>${esc(p.name)}</strong><p>Noch kein Git-Repository.</p><footer><span></span>${button("Git anlegen", "init-dialog", `data-id="${p.id}"`, false, "sm")}</footer></div></div>`;
     queueMicrotask(() => loadGitHubStatus());
-    const noGitCard = p => `<article class="gw-board-card gw-board-nogit"><span class="gw-board-nogit-icon">${icon("code-branch")}</span><strong>${esc(p.name)}</strong><small>Noch kein Git-Repository</small>${button("Git anlegen", "init-dialog", `data-id="${p.id}"`)}</article>`;
-    return `<header class="gw-board-head">
-        <div class="gw-board-filters" role="group" aria-label="Repositories filtern">${filterChips.map(([value, label, count]) => button(`${label} <b>${count}</b>`, "ov-filter", `data-value="${value}" aria-pressed="${overviewFilter === value}"`, false, `gw-filter ${overviewFilter === value ? "active" : ""}`)).join("")}</div>
-        <span class="gw-board-fetched">${latestFetch ? `Zuletzt geholt ${ago(latestFetch)}` : ""}</span>
-        ${fetchAllButton(repositories)}${pushable.length ? button(icon("arrow-up") + ` ${plural(pushable.length, "Repo", "Repos")} pushen`, "push-all", 'title="Alle Repositories mit lokalen Commits pushen"', false, "gw-primary") : ""}</header>
-      ${notice ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${notice.id ? `<b>${esc(state.projects.find(x => x.id === notice.id)?.name || "")}</b> · ` : ""}${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "gw-icon-button")}</div>` : ""}
-      <div class="gw-view" data-gw-scroll="view"><section class="gw-overview">
-        ${rows.length || withoutGit.length ? `<div class="gw-board">${rows.map(card).join("")}${withoutGit.length <= 3 ? withoutGit.map(noGitCard).join("") : ""}</div>` : `<p class="gw-list-empty">${q ? "Kein Repository passt zur Suche." : "Kein Repository passt zu diesem Filter."}</p>`}
-        ${withoutGit.length > 3 ? `<p class="gw-overview-foot">${plural(withoutGit.length, "Projekt", "Projekte")} ohne Git. ${button("Git anlegen oder klonen …", "add", "", false, "gw-link")}</p>` : ""}
-      </section></div>`;
+    const label = (name, tone, text, n) => n ? `<div class="gw-lab ${tone}" data-gw-lab="${name}"><span class="launcher-label"><span>${text}</span><small>${n}</small></span></div>` : "";
+    return `<div class="gw-orbitview">
+      <svg class="gw-orbits" aria-hidden="true"></svg>
+      <section class="gw-planet">
+        <p class="gw-cap">Git-Zentrale</p>
+        <h2>${need.length ? `${plural(need.length, "Repository braucht", "Repositories brauchen")} dich` : q ? "Nichts davon braucht dich" : "Alles liegt auf dem Planeten"}</h2>
+        <p>${calm.length ? `${plural(calm.length, "Repository ist", "Repositories sind")} sauber und auf dem Stand des Remotes.` : ""} ${latestFetch ? `Zuletzt geholt ${ago(latestFetch)}.` : ""}${!need.length && !calm.length && !withoutGit.length ? "Kein Repository passt zur Suche." : ""}</p>
+        ${withoutGit.length > 3 ? `<p class="gw-planet-foot">${plural(withoutGit.length, "Projekt", "Projekte")} ohne Git. ${button("Git anlegen oder klonen …", "add", "", false, "ghost sm gw-link")}</p>` : ""}
+        <div class="gw-planet-actions">${fetchAllButton(repositories).replace('class="wb-btn"', 'class="wb-btn primary"')}${pushable.length ? button(icon("arrow-up") + ` ${plural(pushable.length, "Repo", "Repos")} pushen`, "push-all", 'title="Alle Repositories mit lokalen Commits pushen"', false, "gw-tint tone-info") : ""}</div>
+        ${notice ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${notice.id ? `<b>${esc(state.projects.find(x => x.id === notice.id)?.name || "")}</b> · ` : ""}${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "icon ghost")}</div>` : ""}
+      </section>
+      <span class="gw-planet-name" aria-hidden="true">origin</span>
+      ${label("need", "tone-amber", "Braucht dich", need.length)}<div class="gw-needs">${need.map(needEntry).join("")}</div>
+      ${label("calm", "", "Sauber", calm.length)}<div class="gw-calms">${calm.map(calmEntry).join("")}${withoutGit.length <= 3 ? withoutGit.map(noGitEntry).join("") : ""}</div>
+    </div>`;
   }
+
+  // Setzt die Übersicht auf Bögen um den Planeten. In schmalen Fenstern bleibt sie eine einfache Folge.
+  function layoutOverview() {
+    const stage = root.querySelector(".gw-orbitview");
+    if (!stage) return;
+    const wide = innerWidth >= 1181;
+    stage.classList.toggle("flat", !wide);
+    const needs = [...stage.querySelectorAll(".gw-need")], calms = [...stage.querySelectorAll(".gw-calm-repo")];
+    const labels = { need: stage.querySelector('[data-gw-lab="need"]'), calm: stage.querySelector('[data-gw-lab="calm"]') };
+    const svg = stage.querySelector(".gw-orbits");
+    if (!wide) { for (const el of [...needs, ...calms, labels.need, labels.calm]) if (el) { el.style.left = ""; el.style.top = ""; } svg.innerHTML = ""; return; }
+    const { cx, cy, r, unit } = planetGeometry();
+    const hubTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hub-top")) || 80;
+    const top = hubTop + 62, bottom = innerHeight - 52, span = Math.max(120, bottom - top);
+    const arcX = (radius, y) => cx + Math.sqrt(Math.max(0, radius * radius - (y - cy) * (y - cy)));
+    const put = (el, radius, y) => { el.style.left = `${Math.round(arcX(radius, y))}px`; el.style.top = `${Math.round(y)}px`; };
+    const radii = [];
+    // Was dich braucht: innen, mit Abstand zueinander; passen nicht alle auf einen Bogen, folgt ein weiterer.
+    const inner = r + Math.max(124, unit * .07), needWidth = 396, perNeed = Math.max(1, Math.floor(span / 92));
+    let radius = inner;
+    for (let start = 0; start < needs.length; start += perNeed) {
+      const group = needs.slice(start, start + perNeed), pitch = Math.max(92, Math.min(170, span / group.length));
+      group.forEach((el, index) => {
+        const y = cy + (index - (group.length - 1) / 2) * pitch;
+        put(el, radius, y);
+        const leash = el.querySelector(".gw-leash"), length = radius - r - 4;
+        el.classList.toggle("far", start > 0);
+        leash.style.width = `${length}px`;
+        leash.style.transform = `rotate(${Math.atan2(y - cy, arcX(radius, y) - cx) + Math.PI}rad)`;
+        leash.querySelectorAll(".out").forEach((bead, k) => { bead.style.left = `${36 + k * 14}px`; });
+        leash.querySelectorAll(".in").forEach((bead, k) => { bead.style.left = `${length - 14 - k * 14}px`; });
+      });
+      radii.push(radius);
+      radius += needWidth;
+    }
+    if (labels.need) put(labels.need, inner, top - 36);
+    // Saubere: außen, eng. Reicht der Platz nicht für Namen, stehen nur die Symbole.
+    const first = needs.length ? radius : inner, room = innerWidth - 20 - (cx + first);
+    const named = calms.length <= Math.max(1, Math.floor(span / 38)) * Math.max(1, Math.floor(room / 176));
+    stage.classList.toggle("icons", !named);
+    const pitch = named ? 38 : 46, gap = named ? 176 : 54, per = Math.max(1, Math.floor(span / pitch));
+    calms.forEach((el, index) => {
+      const ring = Math.floor(index / per), y = top + pitch / 2 + (index % per) * pitch;
+      put(el, first + ring * gap, y);
+      el.classList.toggle("up", y > cy + 60);
+      el.classList.toggle("left", arcX(first + ring * gap, y) > innerWidth - 330);
+      if (!radii.includes(first + ring * gap)) radii.push(first + ring * gap);
+    });
+    if (labels.calm) put(labels.calm, first, top - 36);
+    svg.setAttribute("viewBox", `0 0 ${innerWidth} ${innerHeight}`);
+    svg.innerHTML = radii.map(value => `<circle cx="${cx}" cy="${cy}" r="${value}"/>`).join("");
+    const name = stage.querySelector(".gw-planet-name");
+    name.style.left = `${Math.round(cx + r - 74)}px`; name.style.top = `${Math.round(cy + 12)}px`;
+  }
+
+  // Setzt die Symbole der Repositories auf den Rand des Planeten, der in dieser Ansicht nach links gerückt ist,
+  // und zieht die Leine vom gewählten Repository zum Stand des Remotes am Faden.
+  let dockFrame = 0;
+  function layoutDock() {
+    dockFrame = 0;
+    const list = rail.querySelector(".gw-dock-list");
+    const leash = root.querySelector(".gw-dock-leash path");
+    if (!list || view !== "repo") return;
+    const wide = innerWidth >= 1181;
+    const { cx, cy, r, unit } = planetGeometry();
+    const center = cx - unit * .235, radius = r + 34;
+    let anchor = null;
+    for (const item of list.children) {
+      if (!wide) { item.style.transform = ""; continue; }
+      const y = item.offsetTop - list.scrollTop + list.getBoundingClientRect().top + item.offsetHeight / 2;
+      const x = Math.max(34, center + Math.sqrt(Math.max(0, radius * radius - (y - cy) * (y - cy))));
+      item.style.transform = `translateX(${Math.round(x - item.offsetWidth / 2)}px)`;
+      if (item.classList.contains("active")) anchor = { x: x + item.offsetWidth / 2 + 2, y };
+    }
+    if (!leash) return;
+    const node = root.querySelector(".gw-node.origin")?.getBoundingClientRect();
+    const scroll = root.querySelector(".gw-thread-scroll")?.getBoundingClientRect();
+    const listBox = list.getBoundingClientRect();
+    const shown = wide && anchor && node && scroll && node.top > scroll.top && node.bottom < scroll.bottom && anchor.y > listBox.top && anchor.y < listBox.bottom;
+    leash.parentElement.setAttribute("viewBox", `0 0 ${innerWidth} ${innerHeight}`);
+    if (!shown) { leash.setAttribute("d", ""); return; }
+    const x2 = node.left - 3, y2 = node.top + node.height / 2, bend = (x2 - anchor.x) / 2;
+    leash.setAttribute("d", `M${anchor.x} ${anchor.y}C${anchor.x + bend} ${anchor.y} ${x2 - bend} ${y2} ${x2} ${y2}`);
+  }
+  const queueDock = () => { if (!dockFrame) dockFrame = requestAnimationFrame(layoutDock); };
+  rail.addEventListener("scroll", queueDock, { capture: true, passive: true });
+  root.addEventListener("scroll", event => { if (event.target.classList?.contains("gw-thread-scroll")) queueDock(); }, { capture: true, passive: true });
+  addEventListener("resize", () => { if (state.page === "git") { layoutOverview(); queueDock(); } });
 
   function render() {
     if (state.page !== "git") return;
@@ -576,10 +708,11 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const railHtml = repositoryRail(repositories);
     if (rail.__gwHtml !== railHtml) { rail.__gwHtml = railHtml; rail.innerHTML = railHtml; }
     const showOverview = view === "overview" && repositories.length > 0;
-    const body = !repositories.length ? empty("code-branch", "Dein Git-Arbeitsbereich", "Klone ein Repository oder aktiviere Git in einem vorhandenen Projekt.", button("Repository hinzufügen", "add", "", false, "gw-primary"))
+    const body = !repositories.length ? empty("code-branch", "Dein Git-Arbeitsbereich", "Klone ein Repository oder aktiviere Git in einem vorhandenen Projekt.", button("Repository hinzufügen", "add", "", false, "primary"))
       : showOverview ? overviewView(repositories)
-      : header(p, w) + guide(p, w) + (notice?.id === p.id ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "gw-icon-button")}</div>` : "") + `<div class="gw-view" data-gw-scroll="view">${s.tab === "changes" ? changeView(p) : s.tab === "history" ? historyView(p) : s.tab === "branches" ? branchView(p, w) : s.tab === "stashes" ? stashView(p, w) : s.tab === "tags" ? tagsView(p, w) : settingsView(p, w)}</div>`;
-    const html = `<div class="gw-shell ${menu ? "menu-open" : ""}"><main class="gw-main" aria-label="Git-Repository">${transfers.has("clone") ? `<div class="gw-notice progress" role="status">${icon("cloud-arrow-down")}<strong>Repository wird geklont</strong>${transferView("clone")}</div>` : ""}${body}</main></div>`;
+      : threadView(p, w) + `<section class="gw-stage">` + header(p, w) + guide(p, w) + (notice?.id === p.id ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "icon ghost")}</div>` : "") + `<div class="gw-view" data-gw-scroll="view">${s.tab === "changes" ? changeView(p) : s.tab === "history" ? historyView(p) : s.tab === "branches" ? branchView(p, w) : s.tab === "stashes" ? stashView(p, w) : s.tab === "tags" ? tagsView(p, w) : settingsView(p, w)}</div></section><svg class="gw-dock-leash" aria-hidden="true"><path/></svg>`;
+    document.body.classList.toggle("git-overview", showOverview || !repositories.length);
+    const html = `<div class="gw-shell ${showOverview ? "overview" : "repo"} ${menu ? "menu-open" : ""}"><main class="gw-main" aria-label="Git-Repository">${transfers.has("clone") ? `<div class="gw-notice progress" role="status">${icon("cloud-arrow-down")}<strong>Repository wird geklont</strong>${transferView("clone")}</div>` : ""}${body}</main></div>`;
     if (root.__gwHtml !== html) {
       root.__gwHtml = html;
       root.innerHTML = html;
@@ -588,6 +721,9 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       if (focusKey) { const el = document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`); el?.focus({ preventScroll: true }); if (selection && el?.setSelectionRange) { try { el.setSelectionRange(...selection); } catch { /* search fields */ } } }
     }
     if (p && !data(p.id, "workspace") && !pendingReads.has(key(p.id, "workspace"))) queueMicrotask(() => ensure(p.id));
+    setPlace?.(showOverview ? "read" : "desk");
+    layoutOverview();
+    layoutDock();
     renderFetchDialog();
   }
 
@@ -659,7 +795,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   function modal(title, description, body, submit, execute, danger = false) {
     dialogOrigin = document.activeElement;
     dialogAction = execute;
-    dialog.innerHTML = `<form><header><span class="gw-modal-glyph ${danger ? "danger" : ""}">${icon(danger ? "triangle-exclamation" : "code-branch")}</span><div><h2 id="gw-dialog-title">${esc(title)}</h2><p>${esc(description)}</p></div><button type="button" class="gw-button gw-icon-button" data-dialog-close aria-label="Dialog schließen">${icon("xmark")}</button></header><div class="gw-dialog-body">${body}<p class="gw-dialog-error" role="alert" hidden></p></div><footer><button type="button" class="gw-button" data-dialog-close>Abbrechen</button><button type="submit" class="gw-button ${danger ? "gw-danger" : "gw-primary"}">${esc(submit)}</button></footer></form>`;
+    dialog.innerHTML = `<form><header><span class="gw-modal-glyph ${danger ? "danger" : ""}">${icon(danger ? "triangle-exclamation" : "code-branch")}</span><div><h2 id="gw-dialog-title">${esc(title)}</h2><p>${esc(description)}</p></div><button type="button" class="wb-btn icon ghost" data-dialog-close aria-label="Dialog schließen">${icon("xmark")}</button></header><div class="gw-dialog-body">${body}<p class="gw-dialog-error" role="alert" hidden></p></div><footer><button type="button" class="wb-btn" data-dialog-close>Abbrechen</button><button type="submit" class="wb-btn ${danger ? "gw-danger" : "primary"}">${esc(submit)}</button></footer></form>`;
     dialog.setAttribute("aria-labelledby", "gw-dialog-title");
     if (!dialog.open) dialog.showModal();
     const input = dialog.querySelector("input:not([type=radio]):not([type=checkbox])"); if (input) input.focus();
@@ -694,7 +830,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const running = fetchRunning();
     const label = running ? `${icon("spinner fa-spin")} ${fetchRun?.entries.length ? `Hole ${fetchDone(fetchRun)} / ${fetchRun.entries.length}` : "Alle holen"}` : `${icon("arrows-rotate")} Alle holen`;
     // Während des Laufs bleibt der Knopf aktiv und öffnet den Fortschritt wieder.
-    return `<button type="button" class="gw-button" data-gw="fetch-all" title="${running ? "Fortschritt anzeigen" : "Fetch für jedes Repository mit Remote"}" ${!running && (busy || !repositories.some(p => p.git.remoteName)) ? "disabled" : ""}>${label}</button>`;
+    return `<button type="button" class="wb-btn" data-gw="fetch-all" title="${running ? "Fortschritt anzeigen" : "Fetch für jedes Repository mit Remote"}" ${!running && (busy || !repositories.some(p => p.git.remoteName)) ? "disabled" : ""}>${label}</button>`;
   }
   const refChange = c => {
     if (c.kind === "tag") return c.change === "new" ? `${icon("tag")} Neues Tag <b>${esc(c.name)}</b>` : c.change === "deleted" ? `${icon("tag")} Tag <b>${esc(c.name)}</b> entfernt` : `${icon("tag")} Tag <b>${esc(c.name)}</b> verschoben`;
@@ -721,8 +857,8 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       : `Fertig in ${seconds(elapsed)} s · ${updated.length ? plural(updated.length, "Repository", "Repositories") + " mit Neuigkeiten" : "keine Neuigkeiten"}${failed.length ? ` · ${failed.length} fehlgeschlagen` : ""}`;
     const percent = run?.phase === "checking" || !total ? null : Math.round(done / total * 100);
     const project = e => state.projects.find(p => e.ids.includes(p.id));
-    const open = e => `<button type="button" class="gw-button gw-small gw-quiet" data-gw="repository" data-id="${esc(e.ids[0])}">Öffnen</button>`;
-    const pull = e => { const p = project(e); return p?.git?.behind && p.git.upstream && !p.git.ahead ? button(`${icon("arrow-down")} Pull`, "ov-action", `data-id="${p.id}" data-action="pull" title="${plural(p.git.behind, "Commit", "Commits")} übernehmen"`, false, "gw-small gw-primary") : ""; };
+    const open = e => `<button type="button" class="wb-btn sm ghost" data-gw="repository" data-id="${esc(e.ids[0])}">Öffnen</button>`;
+    const pull = e => { const p = project(e); return p?.git?.behind && p.git.upstream && !p.git.ahead ? button(`${icon("arrow-down")} Pull`, "ov-action", `data-id="${p.id}" data-action="pull" title="${plural(p.git.behind, "Commit", "Commits")} übernehmen"`, false, "sm primary") : ""; };
     const row = (e, tone, glyph, detail, actions = "") => `<li class="gw-fetch-row tone-${tone}"><span class="gw-fetch-glyph">${icon(glyph)}</span><strong>${esc(e.name)}</strong><span class="gw-fetch-actions">${e.ms !== null && e.state !== "fetching" ? `<small>${seconds(e.ms)} s</small>` : ""}${actions}</span>${detail ? `<div class="gw-fetch-detail">${detail}</div>` : ""}</li>`;
     const section = (title, rows) => rows ? `<section class="gw-fetch-section"><h3>${title}</h3><ul class="gw-fetch-list">${rows}</ul></section>` : "";
     const body = [
@@ -733,10 +869,10 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       current.length ? `<details class="gw-fetch-current" ${fetchCurrentOpen ? "open" : ""}><summary>${icon("circle-check")} ${plural(current.length, "Repository ist", "Repositories sind")} schon aktuell${verified ? `<small>${verified === current.length ? "alle" : verified} per GitHub-Abgleich, ohne Fetch</small>` : ""}</summary><ul class="gw-fetch-names">${current.map(e => `<li><button type="button" data-gw="repository" data-id="${esc(e.ids[0])}" title="${e.verified ? "Per GitHub-Abgleich bestätigt" : "Geholt, nichts Neues"}">${esc(e.name)}</button></li>`).join("")}</ul></details>` : "",
       running && waiting.length && run?.phase !== "checking" ? `<p class="gw-fetch-waiting">${plural(waiting.length, "Repository wartet", "Repositories warten")} …</p>` : ""
     ].join("");
-    return `<header><span class="gw-modal-glyph ${failed.length || fetchError ? "danger" : ""}">${icon(running ? "arrows-rotate fa-spin" : failed.length || fetchError ? "triangle-exclamation" : "circle-check")}</span><div><h2 id="gw-fetch-title">Alle Repositories holen</h2><p role="status">${status}</p></div><button type="button" class="gw-button gw-icon-button" data-fetch-close aria-label="Dialog schließen">${icon("xmark")}</button></header>
+    return `<header><span class="gw-modal-glyph ${failed.length || fetchError ? "danger" : ""}">${icon(running ? "arrows-rotate fa-spin" : failed.length || fetchError ? "triangle-exclamation" : "circle-check")}</span><div><h2 id="gw-fetch-title">Alle Repositories holen</h2><p role="status">${status}</p></div><button type="button" class="wb-btn icon ghost" data-fetch-close aria-label="Dialog schließen">${icon("xmark")}</button></header>
       <div class="gw-fetch-overall"><span class="gw-progress ${percent === null && running ? "indeterminate" : ""}" role="progressbar" aria-label="Gesamtfortschritt" aria-valuemin="0" aria-valuemax="100" ${percent === null ? "" : `aria-valuenow="${percent}"`}><span class="gw-progress-track"><i data-width="${running ? percent ?? 100 : 100}"></i></span></span></div>
       <div class="gw-fetch-body" data-fetch-scroll>${body || `<p class="gw-fetch-waiting">${fetchError ? "Es wurde nichts geholt." : "Repositories werden gesammelt …"}</p>`}</div>
-      <footer>${running ? '<button type="button" class="gw-button" data-fetch-close>Im Hintergrund weiterlaufen lassen</button>' : `<button type="button" class="gw-button" data-gw="fetch-all-again">${icon("arrows-rotate")} Nochmal holen</button><button type="button" class="gw-button gw-primary" data-fetch-close>Fertig</button>`}</footer>`;
+      <footer>${running ? '<button type="button" class="wb-btn" data-fetch-close>Im Hintergrund weiterlaufen lassen</button>' : `<button type="button" class="wb-btn" data-gw="fetch-all-again">${icon("arrows-rotate")} Nochmal holen</button><button type="button" class="wb-btn primary" data-fetch-close>Fertig</button>`}</footer>`;
   }
   function renderFetchDialog() {
     if (!fetchDialog.open) return;
@@ -814,7 +950,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   }
   function addRepository() {
     const options = state.projects.filter(p => !p.git);
-    modal("Repository hinzufügen", "Aus deinem GitHub-Konto, per URL oder als neues Git in einem vorhandenen Projekt.", `<section class="gw-github"><header>${icon("cloud-arrow-down")}<strong>Von GitHub klonen</strong><small class="gw-github-account"></small>${button(icon("rotate"), "github-refresh", 'aria-label="GitHub-Liste neu laden" title="Liste neu laden"', false, "gw-icon-button")}</header><label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gh-search aria-label="GitHub-Repositories durchsuchen" placeholder="GitHub-Repository suchen …" value="${esc(githubQuery)}"></label><div class="gw-github-list">${githubList()}</div></section>
+    modal("Repository hinzufügen", "Aus deinem GitHub-Konto, per URL oder als neues Git in einem vorhandenen Projekt.", `<section class="gw-github"><header>${icon("cloud-arrow-down")}<strong>Von GitHub klonen</strong><small class="gw-github-account"></small>${button(icon("rotate"), "github-refresh", 'aria-label="GitHub-Liste neu laden" title="Liste neu laden"', false, "icon ghost")}</header><label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gh-search aria-label="GitHub-Repositories durchsuchen" placeholder="GitHub-Repository suchen …" value="${esc(githubQuery)}"></label><div class="gw-github-list">${githubList()}</div></section>
       <div class="gw-dialog-divider">Oder per URL klonen</div>` + field("Repository-URL", "url", "", 'placeholder="https://github.com/name/repository.git" required') + field("Neuer Ordnername", "name", "", 'placeholder="mein-projekt" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*"') + (options.length ? `<div class="gw-dialog-divider">Oder Git in einem vorhandenen Projekt aktivieren</div><div class="gw-init-list">${options.map(p => button(esc(p.name) + " · Git anlegen", "init-dialog", `data-id="${p.id}"`)).join("")}</div>` : ""), "Per URL klonen", payload => run("clone", payload));
     dialog.querySelector("[data-gh-search]")?.focus();
     loadGithub();
@@ -865,7 +1001,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (action === "wrap") { s.wrap = !s.wrap; render(); return; }
     if (["editor", "terminal", "folder"].includes(action)) { projectAction(p.id, action); return; }
     if (action === "copy-file" || action === "copy-hash") { await navigator.clipboard.writeText(action === "copy-file" ? s.file : s.commit); toast("Kopiert."); return; }
-    if (action === "commit-detail") { s.commit = target.dataset.hash; s.historyFile = ""; render(); ensure(p.id); return; }
+    if (action === "commit-detail") { s.tab = "history"; s.commit = target.dataset.hash; s.historyFile = ""; render(); ensure(p.id); return; }
     if (action === "calm-commit") { Object.assign(s, { tab: "history", commit: target.dataset.hash, historyFile: "", historyQuery: "", historyAll: false }); render(); ensure(p.id); return; }
     if (action === "stage-file" || action === "unstage-file") { await run(action === "stage-file" ? "stage-files" : "unstage-files", { files: [target.dataset.path] }); return; }
     if (action === "hunk") {
@@ -989,6 +1125,9 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   });
   return {
     render, load: ensure, progress,
+    // Ort des Himmels: in der Übersicht steht der Planet als origin in der Mitte der Bahnen, sonst liegt er zurückgenommen links.
+    place: () => state.page === "git" && state.page !== "git" ? "work" : view === "overview" && state.projects.some(p => p.git) ? "read" : "desk",
+    layout: () => { layoutOverview(); layoutDock(); },
     fetchAllProgress: snapshot => { fetchRun = snapshot; render(); },
     openAddRepository: () => { if (!busy) addRepository(); },
     // Für die Befehlspalette und die Projektliste: GitHub-Repositories des angemeldeten Kontos und der Klon-Dialog.

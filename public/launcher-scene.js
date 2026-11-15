@@ -373,7 +373,15 @@ export function createScene(canvas, { calm = false } = {}) {
   const pulse = { start: -100, strength: 0 };
   // In schmalen Fenstern liegen die Projekte über dem ganzen Himmel: dort tritt er zurück.
   let focused = false;
-  const restDim = () => (focused ? .62 : 1) * (size.width >= WIDE ? 1 : .6);
+  // Ort: "orbit" zeigt den Planeten groß am linken Rand (Projekte auf Bahnen). "work" schiebt ihn fast aus dem
+  // Bild und nimmt Licht zurück: dort liegen Glasflächen mit Listen, Diffs und Protokollen darüber.
+  let place = "orbit";
+  let beat = 0;
+  const slide = { x: 0, target: 0 };
+  // "work" und "desk" rücken den Planeten nach links; "desk" nimmt das Licht stärker zurück, weil dort Text frei im Himmel steht.
+  const placeShift = () => place === "work" || place === "desk" ? -geometry.unit * .235 : 0;
+  // "read": der Planet bleibt stehen, das Licht geht zurück, damit Text davor lesbar ist (Liste, Git-Übersicht).
+  const restDim = () => (focused ? .62 : 1) * ({ work: .42, desk: .26, read: .34 }[place] ?? 1) * (size.width >= WIDE ? 1 : .6);
 
   function compile(type, source) {
     const shader = gl.createShader(type);
@@ -464,6 +472,7 @@ export function createScene(canvas, { calm = false } = {}) {
     const dpr = Math.min(2, devicePixelRatio || 1);
     size = { width: innerWidth, height: innerHeight, dpr };
     geometry = planetGeometry(size.width, size.height);
+    slide.target = placeShift();
     canvas.width = Math.max(1, Math.round(size.width * dpr));
     canvas.height = Math.max(1, Math.round(size.height * dpr));
     mood.dimTarget = restDim();
@@ -483,6 +492,7 @@ export function createScene(canvas, { calm = false } = {}) {
     pointer.force += (pointer.target - pointer.force) * ease(3);
     shift.x += (shift.tx - shift.x) * ease(2.2);
     shift.y += (shift.ty - shift.y) * ease(2.2);
+    slide.x += (slide.target - slide.x) * ease(2.6);
     mood.dim += (mood.dimTarget - mood.dim) * ease(5);
     mood.mix += (mood.mixTarget - mood.mix) * ease(4);
     mood.energy += (mood.energyTarget - mood.energy) * ease(1.2);
@@ -493,7 +503,8 @@ export function createScene(canvas, { calm = false } = {}) {
     const { sky, blit, star, strand } = resources;
     const { width, height, dpr } = size;
     const intro = calm ? 1 : Math.min(1, Math.max(0, (time - introStart) / 2.8));
-    const planet = [geometry.cx, geometry.cy, geometry.r];
+    const cx = geometry.cx + slide.x;
+    const planet = [cx, geometry.cy, geometry.r];
     const common = (uniforms) => {
       gl.uniform2f(uniforms.uRes, width, height);
       gl.uniform2f(uniforms.uShift, shift.x, shift.y);
@@ -538,9 +549,9 @@ export function createScene(canvas, { calm = false } = {}) {
     const age = time - pulse.start;
     gl.useProgram(strand.handle);
     common(strand.uniforms);
-    gl.uniform2f(strand.uniforms.uPointer, (pointer.x - geometry.cx) / geometry.r, (pointer.y - geometry.cy) / geometry.r);
+    gl.uniform2f(strand.uniforms.uPointer, (pointer.x - cx) / geometry.r, (pointer.y - geometry.cy) / geometry.r);
     gl.uniform2f(strand.uniforms.uPulse, age * .85 - .1, pulse.strength * Math.max(0, 1 - age / 1.6));
-    gl.uniform1f(strand.uniforms.uSpan, (width - geometry.cx) / geometry.r + .3);
+    gl.uniform1f(strand.uniforms.uSpan, (width - cx) / geometry.r + .3);
     gl.uniform1f(strand.uniforms.uDpr, dpr);
     gl.uniform1f(strand.uniforms.uForce, pointer.force);
     gl.uniform1f(strand.uniforms.uEnergy, mood.energy);
@@ -564,6 +575,9 @@ export function createScene(canvas, { calm = false } = {}) {
 
   function tick(now) {
     frame = requestAnimationFrame(tick);
+    // Hinter Glasflächen genügt jedes dritte Bild: der Himmel zieht ruhig weiter und kostet kaum Rechenzeit.
+    const resting = place !== "orbit" && Math.abs(slide.target - slide.x) < 1;
+    if (resting && (beat = (beat + 1) % 3)) return;
     const elapsed = (now - last) / 1000 || 0;
     last = now;
     const dt = Math.min(.05, elapsed);
@@ -572,7 +586,7 @@ export function createScene(canvas, { calm = false } = {}) {
     draw();
     // Zu langsam? Dann eine Stufe einfacher. Pausen (Tab im Hintergrund) und die ersten Sekunden,
     // in denen die Seite noch lädt, zählen nicht.
-    if (now - started < 4000) return;
+    if (resting || now - started < 4000) return;
     if (elapsed > .028 && elapsed < .2) slowFrames += 1;
     else slowFrames = Math.max(0, slowFrames - .25);
     if (slowFrames > 45 && tier < TIERS.length - 1) { tier += 1; slowFrames = 0; resize(); }
@@ -646,6 +660,15 @@ export function createScene(canvas, { calm = false } = {}) {
     },
     energy(value) {
       mood.energyTarget = Math.min(1, Math.max(0, value));
+    },
+    // Wechselt den Ort; der Planet gleitet an seinen neuen Platz.
+    place(name) {
+      if (name === place) return;
+      place = name;
+      slide.target = placeShift();
+      mood.dimTarget = restDim();
+      pointer.target = 0;
+      if (calm) { slide.x = slide.target; mood.dim = mood.dimTarget; still(); }
     }
   };
 }

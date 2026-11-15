@@ -1,0 +1,124 @@
+/* Himmel und Rahmen der App: der Nachthimmel hinter allem, die Kopfzeile mit den Orten und die Glasflächen,
+   in denen Liste, Projekt-Station und Git-Zentrale liegen. Tokens und Bausteine stehen in base.css. */
+
+:root {
+  --hub-top: 80px;
+  --hub-gutter: 24px;
+}
+
+/* ───── Himmel ───── */
+/* launcher-scene.js rechnet ihn live in WebGL. Ohne WebGL2 (.no-gl) steht ein gemalter Planet an derselben
+   Stelle; seine Lage setzt launcher.js in --planet-x, --planet-y und --planet-r. */
+.hub-scene, .hub-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hub-scene { display: block; }
+.hub-scene.arriving { animation: l-scene-in 2.6s var(--l-ease) both; }
+.hub-sky { display: none; }
+html.no-gl .hub-scene { display: none; }
+html.no-gl .hub-sky {
+  display: block;
+  background:
+    radial-gradient(circle at var(--planet-x, 0) var(--planet-y, 50%),
+      #06051a 0, #0c0824 calc(var(--planet-r, 30vw) - 40px), #3b2378 calc(var(--planet-r, 30vw) - 6px), #f6d3ee var(--planet-r, 30vw),
+      rgba(160, 100, 255, .4) calc(var(--planet-r, 30vw) + 3px), rgba(120, 70, 220, .12) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
+    radial-gradient(70% 90% at 72% 38%, rgba(70, 40, 150, .32), transparent 70%),
+    radial-gradient(50% 60% at 88% 82%, rgba(40, 60, 160, .2), transparent 70%),
+    var(--l-night);
+  transition: opacity .6s;
+}
+html.no-gl:is([data-place="work"], [data-place="read"], [data-place="desk"]) .hub-sky { opacity: .5; }
+html.no-gl[data-place="desk"] .hub-sky { opacity: .32; }
+
+/* ───── Rahmen ───── */
+.app-shell { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: var(--hub-top) var(--hub-gutter) var(--hub-gutter); }
+.workspace { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.sidebar { display: none; }
+/* Unter den Bahnen und unter der Station bleibt die Liste stehen, aber unsichtbar. */
+body.launcher-open .workspace, body.station-open .workspace, body.station-open .launcher { visibility: hidden; }
+body.station-open { overflow: hidden; }
+
+/* ───── Kopfzeile: Orte und Werkzeuge ───── */
+.hub-top { position: fixed; inset: 0 0 auto; z-index: 70; height: var(--hub-top); display: flex; align-items: center; gap: 10px; padding: 0 var(--hub-gutter) 0 34px; pointer-events: none; }
+.hub-top > * { pointer-events: auto; flex: 0 0 auto; }
+.hub-brand { margin-right: 12px; color: var(--l-ink); font: 650 24px/1 var(--font-ui); letter-spacing: -.02em; text-decoration: none; text-shadow: 0 2px 16px rgba(0, 0, 0, .6); }
+.hub-top .hub-spacer { flex: 1 1 0; min-width: 0; pointer-events: none; }
+
+.hub-nav, .view-switch { display: flex; gap: 2px; height: 44px; padding: 4px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-chip); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.hub-nav .side-link { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--l-muted); font: 520 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: background .16s, color .16s; }
+.hub-nav .side-link:hover { background: var(--l-hover); color: var(--l-ink); }
+.hub-nav .side-link.active { background: var(--l-light); color: var(--l-on-light); }
+.hub-nav .side-link b { padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .1); font: 600 11px/1.3 var(--font-ui); }
+.hub-nav .side-link.active b { background: rgba(0, 0, 0, .12); }
+.hub-nav .side-link b:empty { display: none; }
+.hub-nav .attention-link:not(.active) b { color: var(--l-dirty); }
+
+.view-switch button { width: 38px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--l-muted); cursor: pointer; transition: background .16s, color .16s; }
+.view-switch button:hover { background: var(--l-hover); color: var(--l-ink); }
+.view-switch button.active { background: var(--l-active); color: var(--l-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); }
+.view-switch button i { font-size: 13px; }
+body.git-page-active .view-switch { display: none; }
+
+.global-search, .wb-svc-pill, .workspace-context, .workspace-header-refresh, .workspace-header-primary, .hub-palette {
+  height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid var(--l-line); border-radius: 999px;
+  background: var(--l-chip); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--l-ink); font: 500 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer;
+  transition: background .16s, border-color .16s, box-shadow .2s, transform .25s var(--l-ease);
+}
+.wb-svc-pill:hover, .wb-svc-pill[aria-expanded="true"], .workspace-context:hover, .workspace-header-refresh:hover:not(:disabled), .workspace-header-primary:hover:not(:disabled), .hub-palette:hover { background: var(--l-hover); border-color: var(--l-line-strong); }
+.global-search { width: clamp(170px, 17vw, 300px); cursor: text; color: var(--l-muted); }
+.global-search:focus-within { border-color: var(--l-line-strong); box-shadow: 0 0 0 4px rgba(255, 255, 255, .08); }
+.global-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--l-ink); font: inherit; }
+.global-search input::placeholder { color: var(--l-quiet); }
+.global-search input::-webkit-search-cancel-button { display: none; }
+/* Auf den Bahnen sitzt die Suche groß neben dem Planeten. */
+body.launcher-open .global-search { display: none; }
+.wb-svc { position: relative; }
+.wb-svc-pill small { color: var(--l-muted); font-size: 13px; }
+.wb-svc-pill[data-tone="ok"] .wb-dot { background: var(--l-run); box-shadow: 0 0 8px var(--l-run); }
+.wb-svc-pill[data-tone="warn"] .wb-dot { background: var(--l-dirty); box-shadow: 0 0 8px var(--l-dirty); }
+.wb-svc-pill[data-tone="none"] .wb-dot { background: transparent; border: 1.5px solid var(--l-quiet); }
+.workspace-context > i { color: var(--l-muted); }
+.workspace-context-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.workspace-context-path { max-width: 190px; overflow: hidden; text-overflow: ellipsis; color: var(--l-muted); font: 12px/1 var(--mono); }
+.workspace-header-refresh { width: 44px; padding: 0; justify-content: center; color: var(--l-muted); }
+.workspace-header-refresh.loading i { animation: spin .8s linear infinite; }
+.workspace-header-refresh:disabled, .workspace-header-primary:disabled { opacity: .5; cursor: default; }
+.workspace-header-primary > i { color: var(--l-muted); font-size: 12px; }
+.hub-palette > i { color: var(--l-muted); font-size: 12px; }
+.hub-palette kbd { padding: 3px 6px; border: 1px solid var(--l-line); border-bottom-width: 2px; border-radius: 6px; background: var(--l-fill); color: var(--l-muted); font: 500 11px/1 var(--font-ui); }
+
+@media (max-width: 1700px) { .workspace-context-path { display: none; } }
+@media (max-width: 1500px) { .hub-palette > span { display: none; } .wb-svc-pill small { display: none; } }
+@media (max-width: 1340px) { .workspace-context-name { display: none; } .workspace-context { width: 44px; padding: 0; justify-content: center; } .hub-brand { margin-right: 4px; } }
+/* Schmal: die Orte rücken in eine eigene Zeile und lassen sich wischen. */
+@media (max-width: 1180px) {
+  :root { --hub-top: 124px; --hub-gutter: 16px; }
+  .hub-top { flex-wrap: wrap; align-content: center; row-gap: 8px; padding: 0 16px; background: linear-gradient(180deg, rgba(5, 6, 10, .92) 70%, transparent); }
+  .hub-nav { order: 9; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .hub-nav::-webkit-scrollbar { display: none; }
+  .hub-nav .side-link { flex: 0 0 auto; }
+  body:not(.launcher-open) { --hub-top: 176px; }
+  .global-search { order: 10; flex: 1 1 100%; width: auto; }
+}
+@media (max-width: 720px) {
+  .hub-palette kbd, .workspace-context, .workspace-header-refresh, #svc-name { display: none; }
+  .hub-palette, .wb-svc-pill { width: 44px; padding: 0; justify-content: center; }
+  .view-switch button { width: 32px; }
+  .hub-brand { font-size: 20px; }
+}
+
+/* ───── Git-Zentrale ───── */
+/* In einem Repository rückt der Planet nach links; auf seinem Rand stehen die Repositories (--dock ist die Breite
+   bis hinter die Symbole). In der Übersicht (.git-overview) steht der Planet wie auf den Bahnen. Den Rest gestaltet git.css. */
+body.git-page-active { --dock: calc(max(100vw, 177.78vh) * .075 + 86px); }
+body.git-page-active .app-shell { height: 100vh; height: 100dvh; min-height: 620px; padding-left: var(--dock); }
+body.git-page-active .workspace { min-height: 0; }
+body.git-page-active .sidebar { display: block; position: fixed; z-index: 3; left: 0; top: var(--hub-top); bottom: 0; width: var(--dock); }
+body.git-page-active.git-overview .sidebar { display: none; }
+body.git-page-active.git-overview .app-shell { padding-left: var(--hub-gutter); }
+@media (max-width: 1180px) {
+  body.git-page-active .app-shell { height: auto; padding-left: var(--hub-gutter); }
+  body.git-page-active .sidebar { position: static; width: auto; margin-bottom: 10px; }
+  body.git-page-active:not(.git-overview) .workspace { height: calc(100dvh - var(--hub-top) - 96px); min-height: 520px; flex: none; }
+}
+@media (max-width: 900px) {
+  body.git-page-active:not(.git-overview) .workspace { height: auto; }
+}
