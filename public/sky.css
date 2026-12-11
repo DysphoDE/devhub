@@ -10,23 +10,46 @@
 /* launcher-scene.js rechnet ihn live in WebGL. Ohne WebGL2 (.no-gl) steht ein gemalter Planet an derselben
    Stelle; seine Lage setzt launcher.js in --planet-x, --planet-y und --planet-r. */
 .hub-scene, .hub-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.hub-scene { display: block; }
+.hub-scene { display: block; transition: opacity .5s ease; }
 .hub-scene.arriving { animation: l-scene-in 2.6s var(--l-ease) both; }
+/* Wechsel der Welt: kurz ausblenden, dann geht in der neuen Welt das Licht auf. */
+.hub-scene.switching { opacity: 0; transition-duration: .2s; }
 .hub-sky { display: none; }
 html.no-gl .hub-scene { display: none; }
-html.no-gl .hub-sky {
+html.no-gl .hub-sky, .background-preview::before {
   display: block;
   background:
     radial-gradient(circle at var(--planet-x, 0) var(--planet-y, 50%),
-      #06051a 0, #0c0824 calc(var(--planet-r, 30vw) - 40px), #3b2378 calc(var(--planet-r, 30vw) - 6px), #f6d3ee var(--planet-r, 30vw),
-      rgba(160, 100, 255, .4) calc(var(--planet-r, 30vw) + 3px), rgba(120, 70, 220, .12) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
-    radial-gradient(70% 90% at 72% 38%, rgba(70, 40, 150, .32), transparent 70%),
-    radial-gradient(50% 60% at 88% 82%, rgba(40, 60, 160, .2), transparent 70%),
-    var(--l-night);
+      var(--sky-core) 0, var(--sky-deep) calc(var(--planet-r, 30vw) - 40px), var(--sky-band) calc(var(--planet-r, 30vw) - 6px), var(--sky-rim) var(--planet-r, 30vw),
+      var(--sky-glow) calc(var(--planet-r, 30vw) + 3px), var(--sky-glow-far) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
+    radial-gradient(70% 90% at 72% 38%, var(--sky-haze), transparent 70%),
+    radial-gradient(50% 60% at 88% 82%, var(--sky-haze-low), transparent 70%),
+    var(--sky-night);
   transition: opacity .6s;
 }
 html.no-gl:is([data-place="work"], [data-place="read"], [data-place="desk"]) .hub-sky { opacity: .5; }
 html.no-gl[data-place="desk"] .hub-sky { opacity: .32; }
+/* Gemalte Welten in den Farben von launcher-scene.js: ohne WebGL2 und solange die Vorschauen noch nicht gerechnet sind. */
+:root, [data-world="orbit"] {
+  --sky-core: #06051a; --sky-deep: #0c0824; --sky-band: #3b2378; --sky-rim: #f6d3ee; --sky-glow: rgba(160, 100, 255, .4); --sky-glow-far: rgba(120, 70, 220, .12);
+  --sky-haze: rgba(70, 40, 150, .32); --sky-haze-low: rgba(40, 60, 160, .2); --sky-night: var(--l-night);
+}
+html[data-background="dunes"], [data-world="dunes"] {
+  --sky-core: #120608; --sky-deep: #1d0b0c; --sky-band: #7a3a22; --sky-rim: #ffe2b8; --sky-glow: rgba(255, 150, 90, .38); --sky-glow-far: rgba(220, 90, 70, .12);
+  --sky-haze: rgba(150, 64, 40, .3); --sky-haze-low: rgba(130, 50, 66, .2); --sky-night: #0a0507;
+}
+html[data-background="sea"], [data-world="sea"] {
+  --sky-core: #020812; --sky-deep: #06111d; --sky-band: #1d5a70; --sky-rim: #dffbff; --sky-glow: rgba(80, 230, 200, .34); --sky-glow-far: rgba(60, 140, 230, .12);
+  --sky-haze: rgba(24, 120, 140, .28); --sky-haze-low: rgba(60, 60, 170, .2); --sky-night: #03060b;
+}
+html[data-background="graphite"], [data-world="graphite"] {
+  --sky-core: #0a0a0c; --sky-deep: #111114; --sky-band: #4a4c52; --sky-rim: #f4f5f7; --sky-glow: rgba(225, 228, 236, .26); --sky-glow-far: rgba(180, 184, 196, .08);
+  --sky-haze: rgba(70, 72, 80, .26); --sky-haze-low: rgba(50, 52, 58, .2); --sky-night: #060607;
+}
+html[data-background="bay"], [data-world="bay"] {
+  --sky-core: #050a0b; --sky-deep: #0a1414; --sky-band: #1c2a30; --sky-rim: #c8f6ff; --sky-glow: rgba(70, 190, 255, .4); --sky-glow-far: rgba(40, 150, 200, .14);
+  --sky-haze: rgba(20, 90, 120, .26); --sky-haze-low: rgba(30, 60, 150, .18); --sky-night: #02060b;
+}
 
 /* ───── Rahmen ───── */
 .app-shell { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: var(--hub-top) var(--hub-gutter) var(--hub-gutter); }
@@ -36,20 +59,38 @@ html.no-gl[data-place="desk"] .hub-sky { opacity: .32; }
 body.launcher-open .workspace, body.station-open .workspace, body.station-open .launcher { visibility: hidden; }
 body.station-open { overflow: hidden; }
 
-/* ───── Kopfzeile: Orte und Werkzeuge ───── */
+/* ───── Kopfzeile: Orte, ein Feld, ein Menü ───── */
+/* Eine Zeile mit wenigen Dingen: links die beiden Orte (die Filter der Projekte klappen am Reiter auf) und, was
+   Aufmerksamkeit braucht; rechts ein Feld für Suche und Befehle, die Darstellung und das Workspace-Menü, in dem
+   alles Seltene liegt (Workspace wechseln und aktualisieren, lokale Dienste, Hintergrund). */
 .hub-top { position: fixed; inset: 0 0 auto; z-index: 70; height: var(--hub-top); display: flex; align-items: center; gap: 10px; padding: 0 var(--hub-gutter) 0 34px; pointer-events: none; }
 .hub-top > * { pointer-events: auto; flex: 0 0 auto; }
 .hub-brand { margin-right: 12px; color: var(--l-ink); font: 650 24px/1 var(--font-ui); letter-spacing: -.02em; text-decoration: none; text-shadow: 0 2px 16px rgba(0, 0, 0, .6); }
 .hub-top .hub-spacer { flex: 1 1 0; min-width: 0; pointer-events: none; }
 
+/* Orte */
+.hub-places { position: relative; display: flex; align-items: center; gap: 10px; }
 .hub-nav, .view-switch { display: flex; gap: 2px; height: 44px; padding: 4px; border: 1px solid var(--l-line); border-radius: 999px; background: var(--l-chip); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .hub-nav .side-link { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--l-muted); font: 520 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer; transition: background .16s, color .16s; }
 .hub-nav .side-link:hover { background: var(--l-hover); color: var(--l-ink); }
 .hub-nav .side-link.active { background: var(--l-light); color: var(--l-on-light); }
 .hub-nav .side-link b { padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .1); font: 600 11px/1.3 var(--font-ui); }
 .hub-nav .side-link.active b { background: rgba(0, 0, 0, .12); }
-.hub-nav .side-link b:empty { display: none; }
-.hub-nav .attention-link:not(.active) b { color: var(--l-dirty); }
+.hub-nav .side-link b:empty, .hub-nav .side-link small:empty { display: none; }
+/* Gilt ein Filter, nennt ihn der Reiter: „Projekte · Favoriten“. */
+.hub-nav .side-link small { font: inherit; opacity: .72; }
+.hub-nav .side-link small::before { content: "· "; }
+/* Die Zahl am Reiter zählt alle Projekte; unter einem Filter stünde sie falsch da. */
+.hub-nav .side-link small:not(:empty) + b { display: none; }
+/* Der Pfeil sitzt im Reiter „Projekte“ und öffnet dessen Filter. */
+#place-projects { padding-right: 36px; }
+.side-more { width: 30px; height: 34px; margin-left: -34px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--l-muted); font-size: 10px; cursor: pointer; transition: background .16s, color .16s; }
+.side-link.active + .side-more { color: var(--l-on-light); }
+.side-more:hover, .side-more[aria-expanded="true"] { background: rgba(127, 127, 127, .26); }
+/* Was Aufmerksamkeit braucht, steht als eigenes Zeichen neben den Orten und verschwindet, wenn nichts anliegt. */
+.hub-attention { color: var(--l-dirty-ink); border-color: color-mix(in srgb, var(--l-dirty) 42%, transparent); }
+.hub-attention b { font: 600 13px/1 var(--font-ui); }
+.hub-attention.active { background: var(--l-dirty); border-color: var(--l-dirty); color: #1d1300; }
 
 .view-switch button { width: 38px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--l-muted); cursor: pointer; transition: background .16s, color .16s; }
 .view-switch button:hover { background: var(--l-hover); color: var(--l-ink); }
@@ -57,52 +98,119 @@ body.station-open { overflow: hidden; }
 .view-switch button i { font-size: 13px; }
 body.git-page-active .view-switch { display: none; }
 
-.global-search, .wb-svc-pill, .workspace-context, .workspace-header-refresh, .workspace-header-primary, .hub-palette {
+/* Pillen */
+.global-search, .hub-find, .hub-attention, .workspace-header-primary, .hub-menu-button {
   height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border: 1px solid var(--l-line); border-radius: 999px;
   background: var(--l-chip); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--l-ink); font: 500 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer;
   transition: background .16s, border-color .16s, box-shadow .2s, transform .25s var(--l-ease);
 }
-.wb-svc-pill:hover, .wb-svc-pill[aria-expanded="true"], .workspace-context:hover, .workspace-header-refresh:hover:not(:disabled), .workspace-header-primary:hover:not(:disabled), .hub-palette:hover { background: var(--l-hover); border-color: var(--l-line-strong); }
+.hub-attention:hover:not(.active), .workspace-header-primary:hover:not(:disabled), .hub-menu-button:hover, .hub-menu-button[aria-expanded="true"] { background: var(--l-hover); border-color: var(--l-line-strong); }
 .global-search { width: clamp(170px, 17vw, 300px); cursor: text; color: var(--l-muted); }
-.global-search:focus-within { border-color: var(--l-line-strong); box-shadow: 0 0 0 4px rgba(255, 255, 255, .08); }
+.global-search:focus-within, .hub-find:focus-within { border-color: var(--l-line-strong); box-shadow: 0 0 0 4px rgba(255, 255, 255, .08); }
 .global-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--l-ink); font: inherit; }
 .global-search input::placeholder { color: var(--l-quiet); }
 .global-search input::-webkit-search-cancel-button { display: none; }
 /* Auf den Bahnen sitzt die Suche groß neben dem Planeten. */
 body.launcher-open .global-search { display: none; }
-.wb-svc { position: relative; }
-.wb-svc-pill small { color: var(--l-muted); font-size: 13px; }
-.wb-svc-pill[data-tone="ok"] .wb-dot { background: var(--l-run); box-shadow: 0 0 8px var(--l-run); }
-.wb-svc-pill[data-tone="warn"] .wb-dot { background: var(--l-dirty); box-shadow: 0 0 8px var(--l-dirty); }
-.wb-svc-pill[data-tone="none"] .wb-dot { background: transparent; border: 1.5px solid var(--l-quiet); }
-.workspace-context > i { color: var(--l-muted); }
-.workspace-context-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-.workspace-context-path { max-width: 190px; overflow: hidden; text-overflow: ellipsis; color: var(--l-muted); font: 12px/1 var(--mono); }
-.workspace-header-refresh { width: 44px; padding: 0; justify-content: center; color: var(--l-muted); }
-.workspace-header-refresh.loading i { animation: spin .8s linear infinite; }
-.workspace-header-refresh:disabled, .workspace-header-primary:disabled { opacity: .5; cursor: default; }
-.workspace-header-primary > i { color: var(--l-muted); font-size: 12px; }
-.hub-palette > i { color: var(--l-muted); font-size: 12px; }
-.hub-palette kbd { padding: 3px 6px; border: 1px solid var(--l-line); border-bottom-width: 2px; border-radius: 6px; background: var(--l-fill); color: var(--l-muted); font: 500 11px/1 var(--font-ui); }
 
-@media (max-width: 1700px) { .workspace-context-path { display: none; } }
-@media (max-width: 1500px) { .hub-palette > span { display: none; } .wb-svc-pill small { display: none; } }
-@media (max-width: 1340px) { .workspace-context-name { display: none; } .workspace-context { width: 44px; padding: 0; justify-content: center; } .hub-brand { margin-right: 4px; } }
-/* Schmal: die Orte rücken in eine eigene Zeile und lassen sich wischen. */
+/* Das Feld. Mit Eingabefeld der Seite darin bleibt von der Befehlspalette nur ⌘K; ohne (Bahnen, Liste) ist das ganze Feld ihr Knopf. */
+.hub-find { width: clamp(230px, 24vw, 340px); gap: 0; padding: 0; overflow: hidden; cursor: text; }
+.hub-find .global-search { flex: 1 1 0; min-width: 0; width: auto; height: 100%; padding: 0 4px 0 16px; border: 0; border-radius: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.hub-palette { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; height: 100%; padding: 0 10px 0 6px; border: 0; background: none; color: var(--l-quiet); font: inherit; white-space: nowrap; cursor: pointer; }
+.hub-palette > i, .hub-palette > span { display: none; }
+.hub-palette > i { color: var(--l-muted); font-size: 12px; }
+.hub-palette > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.hub-palette kbd { padding: 3px 6px; border: 1px solid var(--l-line); border-bottom-width: 2px; border-radius: 6px; background: var(--l-fill); color: var(--l-muted); font: 500 11px/1 var(--font-ui); }
+.hub-palette:hover kbd { border-color: var(--l-line-strong); color: var(--l-ink); }
+body.launcher-open .hub-palette, .hub-find:not(:has(.global-search)) .hub-palette { flex: 1 1 0; min-width: 0; padding-left: 16px; }
+body.launcher-open .hub-palette > :is(i, span), .hub-find:not(:has(.global-search)) .hub-palette > :is(i, span) { display: inline; }
+
+/* Der Hauptknopf der Seite (Git-Zentrale: Repository hinzufügen) ist nur ein Zeichen; sein Name steht im Tooltip. */
+.workspace-header-primary { width: 44px; padding: 0; justify-content: center; color: var(--l-muted); }
+.workspace-header-primary:disabled { opacity: .5; cursor: default; }
+
+/* Aufklappmenüs der Kopfzeile */
+.hub-more { position: relative; }
+.hub-menu-button > .fa-chevron-down { color: var(--l-muted); font-size: 10px; }
+.hub-menu-button > span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.hub-menu {
+  position: absolute; z-index: 30; top: calc(100% + 10px); left: 0; min-width: 240px; max-height: calc(100dvh - var(--hub-top) - 8px); overflow: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid var(--l-line-strong); border-radius: 18px; background: var(--l-glass-solid); box-shadow: var(--l-glass-shadow);
+}
+.hub-more .hub-menu { left: auto; right: 0; width: min(340px, calc(100vw - 2 * var(--hub-gutter))); }
+.hub-menu-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--l-text); font: 500 13px/1.2 var(--font-ui); text-align: left; white-space: nowrap; cursor: pointer; transition: background .16s, color .16s; }
+.hub-menu-row:hover:not(:disabled), .hub-menu-row[aria-expanded="true"] { background: var(--l-hover); color: var(--l-ink); }
+.hub-menu-row.active { background: var(--l-active); color: var(--l-ink); }
+.hub-menu-row:disabled { opacity: .6; cursor: default; }
+.hub-menu-row > i:not(.wb-dot) { width: 16px; color: var(--l-muted); font-size: 13px; text-align: center; }
+.hub-menu-row b, .hub-menu-row small, .hub-menu-row code { margin-left: auto; color: var(--l-muted); }
+.hub-menu-row b { padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .1); font: 600 11px/1.3 var(--font-ui); }
+.hub-menu-row b:empty { display: none; }
+.hub-menu-row small { font-size: 12px; }
+.hub-menu-row code { max-width: 150px; overflow: hidden; text-overflow: ellipsis; font: 12px/1 var(--mono); }
+.hub-menu-row.loading > i { animation: spin .8s linear infinite; }
+.hub-menu-cap { margin: 0; padding: 8px 10px 4px; color: var(--l-muted); font: 650 11px/1 var(--font-ui); letter-spacing: .09em; text-transform: uppercase; }
+.hub-menu hr { height: 1px; margin: 6px 4px; border: 0; background: var(--l-line); }
+/* Die lokalen Dienste stehen im Menü ausgeklappt, nicht mehr als eigenes Blatt. */
+.wb-svc { position: relative; }
+.hub-menu .wb-svc-panel { position: static; width: auto; max-width: none; padding: 8px 6px 6px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* Der Punkt am Menüknopf und in der Zeile der Dienste zeigt denselben Zustand. */
+.wb-svc-pill[data-tone="ok"] .wb-dot, .hub-more:has(.wb-svc-pill[data-tone="ok"]) .hub-menu-button .wb-dot { background: var(--l-run); box-shadow: 0 0 8px var(--l-run); }
+.wb-svc-pill[data-tone="warn"] .wb-dot, .hub-more:has(.wb-svc-pill[data-tone="warn"]) .hub-menu-button .wb-dot { background: var(--l-dirty); box-shadow: 0 0 8px var(--l-dirty); }
+.wb-svc-pill[data-tone="none"] .wb-dot, .hub-more:has(.wb-svc-pill[data-tone="none"]) .hub-menu-button .wb-dot { background: transparent; border: 1.5px solid var(--l-quiet); }
+
+@media (max-width: 1340px) { .hub-brand { margin-right: 4px; } .hub-find { width: clamp(200px, 20vw, 260px); } }
+/* Schmal: die Orte rücken in eine eigene Zeile, das Feld füllt die erste. */
 @media (max-width: 1180px) {
   :root { --hub-top: 124px; --hub-gutter: 16px; }
   .hub-top { flex-wrap: wrap; align-content: center; row-gap: 8px; padding: 0 16px; background: linear-gradient(180deg, rgba(5, 6, 10, .92) 70%, transparent); }
-  .hub-nav { order: 9; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
-  .hub-nav::-webkit-scrollbar { display: none; }
-  .hub-nav .side-link { flex: 0 0 auto; }
-  body:not(.launcher-open) { --hub-top: 176px; }
-  .global-search { order: 10; flex: 1 1 100%; width: auto; }
+  .hub-places { order: 9; flex: 1 1 100%; }
+  .hub-top .hub-spacer { display: none; }
+  .hub-find { flex: 1 1 0; min-width: 0; width: auto; }
 }
 @media (max-width: 720px) {
-  .hub-palette kbd, .workspace-context, .workspace-header-refresh, #svc-name { display: none; }
-  .hub-palette, .wb-svc-pill { width: 44px; padding: 0; justify-content: center; }
+  /* Das Kürzel bleibt nur dort stehen, wo es der einzige Weg zur Befehlspalette ist (neben einer Suche). */
+  body.launcher-open .hub-palette kbd, .hub-find:not(:has(.global-search)) .hub-palette kbd, .hub-menu-button > span { display: none; }
+  .hub-menu-button { padding: 0 13px; }
   .view-switch button { width: 32px; }
   .hub-brand { font-size: 20px; }
+}
+@media (max-width: 540px) { .hub-top { column-gap: 6px; } }
+
+/* ───── Hintergrund wählen ───── */
+/* Ein Blatt unter dem Knopf in der Kopfzeile; der Himmel wechselt schon beim Auswählen dahinter. */
+.background-dialog {
+  position: fixed; inset: calc(var(--hub-top) - 12px) var(--hub-gutter) auto auto; margin: 0; padding: 0;
+  width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - var(--hub-top)); overflow: auto;
+  color: var(--l-ink); background: var(--l-glass-solid); border: 1px solid var(--l-line-strong); border-radius: 22px; box-shadow: var(--l-glass-shadow);
+}
+.background-dialog::backdrop { background: rgba(3, 5, 9, .12); }
+.background-sheet { padding: 18px; }
+.background-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.background-sheet h2 { margin: 0; font-size: 19px; font-weight: 580; letter-spacing: -.03em; }
+/* Drei Welten je Reihe, auf dem Telefon zwei; eine unvollständige letzte Reihe steht in der Mitte. */
+.background-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.background-grid label { position: relative; flex: 0 0 calc((100% - 20px) / 3); min-width: 0; cursor: pointer; }
+.background-card { display: grid; position: relative; padding: 5px 5px 11px; border-radius: 15px; border: 1px solid var(--l-line); background: var(--l-fill); transition: border-color .16s, background .16s; }
+.background-grid label:hover .background-card { border-color: var(--l-line-strong); background: var(--l-hover); }
+.background-grid input:checked + .background-card { border-color: var(--l-ink); background: var(--l-hover); }
+.background-grid input:focus-visible + .background-card { outline: 2px solid var(--l-ink); outline-offset: 3px; }
+.background-grid input:checked + .background-card::after {
+  content: ""; position: absolute; z-index: 2; top: 12px; right: 12px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--l-light) no-repeat center / 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.2 4.3 8.5 11 1.5' fill='none' stroke='%2317191c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .5);
+}
+.background-card strong, .background-card small { margin-inline: 6px; }
+.background-card strong { margin-top: 9px; font-size: 14px; font-weight: 600; }
+.background-card small { margin-top: 2px; color: var(--l-muted); font-size: 12px; }
+/* Die Vorschau ist ein Standbild der Szene (background-picker.js); bis dahin steht der gemalte Planet darin. */
+.background-preview { position: relative; display: block; aspect-ratio: 1.95; overflow: hidden; border-radius: 10px; background: var(--sky-night); container-type: size; }
+.background-preview::before { content: ""; position: absolute; inset: 0; --planet-x: -1cqw; --planet-y: 50%; --planet-r: 32cqw; }
+.background-preview canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; animation: l-fade-in .5s ease both; }
+@media (max-width: 540px) {
+  .background-dialog { inset: auto 0 max(12px, env(safe-area-inset-bottom)) 0; margin-inline: auto; max-height: calc(100dvh - 24px); }
+  .background-sheet { padding: 14px; }
+  .background-grid label { flex-basis: calc((100% - 10px) / 2); }
 }
 
 /* ───── Git-Zentrale ───── */

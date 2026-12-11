@@ -703,6 +703,9 @@ function renderGitPage() {
   gitWorkspace.render();
 }
 
+// Namen der Filter, wie sie am Reiter „Projekte“ stehen; „alle“ hat keinen.
+const FILTER_NAMES = { attention: "Aufmerksamkeit", running: "Läuft", favorites: "Favoriten", recent: "Zuletzt geöffnet" };
+
 function renderWorkspaceNavigation() {
   const gitActive = state.page === "git";
   document.body.classList.toggle("git-page-active", gitActive);
@@ -714,6 +717,11 @@ function renderWorkspaceNavigation() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
+  // Der Reiter „Projekte“ steht für die ganze Seite, mit welchem Filter auch immer; welcher gilt, nennt sein Zusatz.
+  const projectsTab = document.querySelector("#place-projects");
+  projectsTab.classList.toggle("active", !gitActive);
+  projectsTab.setAttribute("aria-pressed", String(!gitActive));
+  document.querySelector("#place-filter").textContent = gitActive ? "" : FILTER_NAMES[state.filter] || "";
   const searchLabel = gitActive ? "Repositories durchsuchen" : "Projekte durchsuchen";
   document.querySelector("#workspace-search-label").textContent = searchLabel;
   elements.search.placeholder = `${searchLabel} …`;
@@ -1472,8 +1480,46 @@ elements.svcPill.addEventListener("click", () => setServicePanel(elements.svcPan
 document.addEventListener("click", (event) => {
   const stackButton = event.target.closest("[data-stack-action]");
   if (stackButton && !stackButton.disabled) { runStackAction(stackButton.dataset.stackAction); return; }
-  if (!elements.svcPanel.hidden && !elements.svc.contains(event.target)) setServicePanel(false);
+  // Die Dienste stehen im Workspace-Menü; sie schließen mit ihm (setHeaderMenu), nicht bei jedem Klick daneben.
+  if (!elements.svcPanel.hidden && !hubMore.contains(event.target)) setServicePanel(false);
+  for (const entry of headerMenus) if (!entry.menu.hidden && !entry.menu.contains(event.target) && !entry.button.contains(event.target)) setHeaderMenu(entry, false);
 });
+
+// ───── Aufklappmenüs der Kopfzeile ─────
+// Zwei Menüs: die Filter am Reiter „Projekte“ und das Workspace-Menü (Workspace, lokale Dienste, Hintergrund).
+// Es ist höchstens eines offen; ein Klick daneben, Escape oder eine Wahl darin schließt es.
+const hubMore = document.querySelector("#hub-more");
+const headerMenus = [
+  { button: document.querySelector("#filter-open"), menu: document.querySelector("#filter-menu") },
+  // Mit dem Workspace-Menü klappen die lokalen Dienste auf: ihr Zustand ist das, was man dort am häufigsten sucht.
+  { button: document.querySelector("#hub-menu-open"), menu: document.querySelector("#hub-menu"), onToggle: setServicePanel }
+];
+const menuRows = (entry) => [...entry.menu.querySelectorAll("button:not([disabled]), a[href]")].filter((row) => row.offsetParent);
+function setHeaderMenu(entry, open) {
+  if (entry.menu.hidden === !open) return;
+  entry.menu.hidden = !open;
+  entry.button.setAttribute("aria-expanded", String(open));
+  entry.onToggle?.(open);
+}
+for (const entry of headerMenus) {
+  entry.button.addEventListener("click", (event) => {
+    const open = entry.menu.hidden;
+    for (const other of headerMenus) setHeaderMenu(other, other === entry && open);
+    // Mit der Tastatur geöffnet, steht der Fokus gleich auf der ersten Zeile.
+    if (open && event.detail === 0) menuRows(entry)[0]?.focus();
+  });
+  entry.menu.addEventListener("click", (event) => {
+    if (event.target.closest("[data-page], [data-closes-menu], [data-open-details]")) setHeaderMenu(entry, false);
+  });
+  entry.menu.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const rows = menuRows(entry);
+    if (!rows.length) return;
+    event.preventDefault();
+    const at = rows.indexOf(document.activeElement);
+    rows[(at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].focus();
+  });
+}
 elements.svcPanel.addEventListener("click", (event) => {
   const details = event.target.closest("[data-open-details]");
   if (details) { setServicePanel(false); openProjectDetails(details.dataset.openDetails); return; }
@@ -1485,6 +1531,8 @@ document.querySelector("#clear-log").addEventListener("click", () => { elements.
 elements.restartLog.addEventListener("click", () => { if (state.activeLogId) runLauncher(state.activeLogId, "restart"); });
 elements.logDialog.addEventListener("close", () => { state.activeLogId = null; }); elements.logDialog.addEventListener("click", (event) => { if (event.target === elements.logDialog) elements.logDialog.close(); });
 document.addEventListener("keydown", (event) => {
+  const openMenu = headerMenus.find((entry) => !entry.menu.hidden);
+  if (event.key === "Escape" && openMenu && !document.querySelector("dialog[open]")) { setHeaderMenu(openMenu, false); openMenu.button.focus(); return; }
   if (event.key === "Escape" && !elements.svcPanel.hidden) { setServicePanel(false); elements.svcPill.focus(); return; }
   if (event.key === "Escape" && !elements.panel.hidden && !document.querySelector("dialog[open]")) { closeProjectPanel(); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") { event.preventDefault(); palette.open(); return; }

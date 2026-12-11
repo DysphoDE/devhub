@@ -4,6 +4,7 @@
 // Daten und Aktionen liefert app.js (model, action); hier liegen Layout, Bewegung, Menü und Tastatur.
 // Den Himmel selbst rechnet launcher-scene.js.
 import { createScene, planetGeometry, limbX as planetLimbX } from "./launcher-scene.js";
+import { setupBackgroundPicker, storedBackground } from "./background-picker.js";
 
 // Farben der Gruppen, in der Reihenfolge der Kategorien. Liste und Karten nutzen dieselbe Folge.
 export const categoryTones = ["teal", "amber", "rose", "blue", "green", "orange", "cyan"];
@@ -31,9 +32,12 @@ export function createLauncher({ projects, everything, signals, total, heading, 
 
   // ───── Himmel ─────
   // Ohne WebGL2 bleibt ein gemalter Himmel aus CSS-Verläufen (.no-gl), an derselben Stelle.
+  // Welche Welt er zeigt, wählt der Knopf „Hintergrund wählen“ (background-picker.js).
   const canvas = document.querySelector("#sky-scene");
-  const scene = createScene(canvas, { calm: calm.matches });
+  document.documentElement.dataset.background = storedBackground();
+  const scene = createScene(canvas, { calm: calm.matches, world: storedBackground() });
   if (!scene) document.documentElement.classList.add("no-gl");
+  setupBackgroundPicker({ onChange: (name) => scene?.world(name), preview: scene && ((name, width, height) => scene.preview(name, width, height)) });
   let planet = planetGeometry();
 
   function measure() {

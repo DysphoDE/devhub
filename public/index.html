@@ -22,43 +22,67 @@
   <div class="app-shell">
     <header class="hub-top" aria-label="DevHub">
       <a class="hub-brand" href="/" aria-label="DevHub Startseite">devhub</a>
-      <nav id="view-filters" class="hub-nav" aria-label="Orte">
-        <button class="side-link active" title="Alle Projekte" data-filter="all" data-page="projects" aria-pressed="true"><span>Projekte</span><b id="all-count">0</b></button>
-        <button class="side-link git-page-link" title="Git-Zentrale" data-page="git" aria-pressed="false"><span>Git-Zentrale</span><b id="git-repository-count">0</b></button>
-        <button class="side-link attention-link project-filter-link" id="view-attention" title="Projekte mit offenen Änderungen, ungepushten Commits, Konflikten oder abgebrochenen Startern" data-filter="attention" data-page="projects" aria-pressed="false" hidden><span>Aufmerksamkeit</span><b id="attention-count">0</b></button>
-        <button class="side-link project-filter-link" id="view-running" data-filter="running" data-page="projects" aria-pressed="false" hidden><span>Läuft</span><b id="running-filter-count">0</b></button>
-        <button class="side-link project-filter-link" data-filter="favorites" data-page="projects" aria-pressed="false"><span>Favoriten</span><b id="favorite-count"></b></button>
-        <button class="side-link project-filter-link" id="view-recent" data-filter="recent" data-page="projects" aria-pressed="false" hidden><span>Zuletzt</span><b id="recent-count">0</b></button>
-      </nav>
+      <!-- Orte: die beiden Seiten als Reiter. Die Filter der Projekte klappen am Reiter „Projekte“ auf; was Aufmerksamkeit braucht, steht daneben. -->
+      <div id="view-filters" class="hub-places">
+        <nav class="hub-nav" aria-label="Orte">
+          <button id="place-projects" class="side-link active" title="Alle Projekte" data-filter="all" data-page="projects" aria-pressed="true"><span>Projekte</span><small id="place-filter"></small><b id="all-count">0</b></button>
+          <button id="filter-open" class="side-more" type="button" title="Projekte filtern" aria-label="Projekte filtern" aria-haspopup="true" aria-expanded="false" aria-controls="filter-menu"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+          <button class="side-link git-page-link" title="Git-Zentrale" data-page="git" aria-pressed="false"><span>Git-Zentrale</span><b id="git-repository-count">0</b></button>
+        </nav>
+        <button class="hub-attention project-filter-link" id="view-attention" title="Projekte mit offenen Änderungen, ungepushten Commits, Konflikten oder abgebrochenen Startern" data-filter="attention" data-page="projects" aria-pressed="false" hidden><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span class="sr-only">Aufmerksamkeit</span><b id="attention-count">0</b></button>
+        <div id="filter-menu" class="hub-menu hub-filter-menu" aria-label="Projekte filtern" hidden>
+          <button class="hub-menu-row" type="button" data-filter="all" data-page="projects" aria-pressed="true"><span>Alle Projekte</span></button>
+          <button class="hub-menu-row project-filter-link" type="button" id="view-running" data-filter="running" data-page="projects" aria-pressed="false" hidden><span>Läuft</span><b id="running-filter-count">0</b></button>
+          <button class="hub-menu-row project-filter-link" type="button" data-filter="favorites" data-page="projects" aria-pressed="false"><span>Favoriten</span><b id="favorite-count"></b></button>
+          <button class="hub-menu-row project-filter-link" type="button" id="view-recent" data-filter="recent" data-page="projects" aria-pressed="false" hidden><span>Zuletzt geöffnet</span><b id="recent-count">0</b></button>
+        </div>
+      </div>
       <span class="hub-spacer"></span>
+      <!-- Ein Feld für Suche und Befehle. Wo die Seite eine eigene Suche hat (Git-Zentrale), steht ihr Eingabefeld darin
+           und ⌘K daneben; sonst öffnet das ganze Feld die Befehlspalette. In der Liste wandert die Suche auf den Planeten. -->
+      <div class="hub-find">
+        <label class="global-search">
+          <i class="fa-solid fa-magnifying-glass global-search-icon" aria-hidden="true"></i>
+          <span id="workspace-search-label" class="sr-only">Projekte durchsuchen</span>
+          <input id="search" type="search" placeholder="Projekte durchsuchen …" autocomplete="off">
+        </label>
+        <button id="palette-open" class="hub-palette" type="button" aria-haspopup="dialog" aria-controls="palette" title="Befehlspalette: Projekte, Aktionen und GitHub-Repositories" aria-label="Befehlspalette öffnen"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Suchen oder Befehl …</span><kbd id="palette-shortcut">⌘K</kbd></button>
+      </div>
       <div class="view-switch" aria-label="Darstellung">
         <button data-view="launcher" aria-label="Bahnen um den Planeten" title="Bahnen" aria-pressed="false"><i class="fa-solid fa-circle-nodes" aria-hidden="true"></i></button>
         <button data-view="list" aria-label="Listenansicht" title="Liste" aria-pressed="true"><i class="fa-solid fa-list" aria-hidden="true"></i></button>
       </div>
-      <label class="global-search">
-        <i class="fa-solid fa-magnifying-glass global-search-icon" aria-hidden="true"></i>
-        <span id="workspace-search-label" class="sr-only">Projekte durchsuchen</span>
-        <input id="search" type="search" placeholder="Projekte durchsuchen …" autocomplete="off">
-      </label>
-      <div class="wb-svc" id="svc">
-        <button id="svc-pill" class="wb-svc-pill" type="button" aria-expanded="false" aria-controls="svc-panel" aria-haspopup="dialog">
-          <i class="wb-dot" aria-hidden="true"></i><span id="svc-name">Dienste</span><small id="svc-state">werden geprüft</small>
-        </button>
-        <div id="svc-panel" class="wb-svc-panel" role="dialog" aria-label="Lokale Dienste" hidden></div>
-      </div>
-      <button id="workspace-settings" class="workspace-context" type="button" aria-haspopup="dialog" aria-controls="workspace-dialog">
-        <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
-        <span id="drive-label" class="workspace-context-name">Workspace</span>
-        <code id="workspace-path" class="workspace-context-path">loading</code>
-      </button>
-      <button id="rescan" class="workspace-header-refresh" type="button" title="Workspace aktualisieren" aria-label="Workspace aktualisieren">
-        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
-      </button>
-      <button id="workspace-primary-action" class="workspace-header-primary" type="button" hidden>
+      <button id="workspace-primary-action" class="workspace-header-primary" type="button" title="Repository hinzufügen" hidden>
         <i id="workspace-primary-icon" class="fa-solid fa-plus" aria-hidden="true"></i>
-        <span id="workspace-primary-label">Repository hinzufügen</span>
+        <span id="workspace-primary-label" class="sr-only">Repository hinzufügen</span>
       </button>
-      <button id="palette-open" class="hub-palette" type="button" aria-haspopup="dialog" aria-controls="palette" title="Befehlspalette: Projekte, Aktionen und GitHub-Repositories"><i class="fa-solid fa-terminal" aria-hidden="true"></i><span>Befehle</span><kbd id="palette-shortcut">⌘K</kbd></button>
+      <!-- Workspace-Menü: alles, was man selten braucht. Der Punkt zeigt, ob die lokalen Dienste laufen. -->
+      <div id="hub-more" class="hub-more">
+        <button id="hub-menu-open" class="hub-menu-button" type="button" title="Workspace, lokale Dienste und Hintergrund" aria-haspopup="true" aria-expanded="false" aria-controls="hub-menu">
+          <i class="wb-dot" aria-hidden="true"></i><span id="drive-label">Workspace</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        <div id="hub-menu" class="hub-menu" aria-label="Workspace, lokale Dienste und Hintergrund" hidden>
+          <p class="hub-menu-cap">Workspace</p>
+          <button id="workspace-settings" class="hub-menu-row" type="button" aria-haspopup="dialog" aria-controls="workspace-dialog" data-closes-menu>
+            <i class="fa-regular fa-folder-open" aria-hidden="true"></i><span>Workspace wechseln …</span><code id="workspace-path">loading</code>
+          </button>
+          <button id="rescan" class="hub-menu-row" type="button" data-closes-menu>
+            <i class="fa-solid fa-rotate" aria-hidden="true"></i><span>Workspace aktualisieren</span>
+          </button>
+          <hr>
+          <p class="hub-menu-cap">Lokale Dienste</p>
+          <div class="wb-svc" id="svc">
+            <button id="svc-pill" class="hub-menu-row wb-svc-pill" type="button" aria-expanded="false" aria-controls="svc-panel">
+              <i class="wb-dot" aria-hidden="true"></i><span id="svc-name">Dienste</span><small id="svc-state">werden geprüft</small>
+            </button>
+            <div id="svc-panel" class="wb-svc-panel" aria-label="Lokale Dienste" hidden></div>
+          </div>
+          <hr>
+          <button id="background-open" class="hub-menu-row" type="button" aria-haspopup="dialog" aria-controls="background-dialog" data-closes-menu>
+            <i class="fa-regular fa-image" aria-hidden="true"></i><span>Hintergrund wählen</span>
+          </button>
+        </div>
+      </div>
     </header>
 
     <aside class="sidebar" aria-label="Repositories">
@@ -109,6 +133,29 @@
 
     <aside id="project-panel" class="wb-panel" aria-label="Projektdetails" hidden></aside>
   </div>
+
+  <dialog id="background-dialog" class="background-dialog" aria-labelledby="background-title">
+    <div class="background-sheet">
+      <header><h2 id="background-title">Hintergrund wählen</h2><button class="dialog-close" type="button" aria-label="Auswahl schließen">×</button></header>
+      <div class="background-grid" role="radiogroup" aria-labelledby="background-title">
+        <label><input class="sr-only" type="radio" name="background" value="orbit" checked>
+          <span class="background-card"><span class="background-preview" data-world="orbit"></span><strong>Orbit</strong><small>Nebel und Lichtfäden</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="dunes">
+          <span class="background-card"><span class="background-preview" data-world="dunes"></span><strong>Dünenlicht</strong><small>Ringe aus Sand</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="sea">
+          <span class="background-card"><span class="background-preview" data-world="sea"></span><strong>Eismeer</strong><small>Polarlicht über dem Meer</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="graphite">
+          <span class="background-card"><span class="background-preview" data-world="graphite"></span><strong>Graphit</strong><small>Kugel über Höhenlinien</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="bay">
+          <span class="background-card"><span class="background-preview" data-world="bay"></span><strong>Brandung</strong><small>Küste mit Leuchtturm</small></span>
+        </label>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-dialog-title">
     <form id="workspace-form">
