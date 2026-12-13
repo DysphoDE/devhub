@@ -7,56 +7,33 @@
 }
 
 /* ───── Himmel ───── */
-/* launcher-scene.js rechnet ihn live in WebGL. Ohne WebGL2 (.no-gl) steht ein gemalter Planet an derselben
-   Stelle; seine Lage setzt launcher.js in --planet-x, --planet-y und --planet-r. */
+/* Ohne WebGL2 steht das Vorschaubild am selben Ort wie die Live-Szene. */
 .hub-scene, .hub-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .hub-scene { display: block; transition: opacity .5s ease; }
-.hub-scene.arriving { animation: l-scene-in 2.6s var(--l-ease) both; }
+.hub-scene.arriving:not(.resting) { animation: l-scene-in 2.6s var(--l-ease) both; }
 /* Wechsel der Welt: kurz ausblenden, dann geht in der neuen Welt das Licht auf. */
 .hub-scene.switching { opacity: 0; transition-duration: .2s; }
 .hub-sky { display: none; }
 html.no-gl .hub-scene { display: none; }
-html.no-gl .hub-sky, .background-preview::before {
+html.no-gl .hub-sky {
   display: block;
-  background:
-    radial-gradient(circle at var(--planet-x, 0) var(--planet-y, 50%),
-      var(--sky-core) 0, var(--sky-deep) calc(var(--planet-r, 30vw) - 40px), var(--sky-band) calc(var(--planet-r, 30vw) - 6px), var(--sky-rim) var(--planet-r, 30vw),
-      var(--sky-glow) calc(var(--planet-r, 30vw) + 3px), var(--sky-glow-far) calc(var(--planet-r, 30vw) + 40px), transparent calc(var(--planet-r, 30vw) + 140px)),
-    radial-gradient(70% 90% at 72% 38%, var(--sky-haze), transparent 70%),
-    radial-gradient(50% 60% at 88% 82%, var(--sky-haze-low), transparent 70%),
-    var(--sky-night);
+  background-size: var(--sky-width) auto;
+  background-position: calc(var(--planet-x) + var(--sky-width) * .01) center;
+  background-repeat: no-repeat;
   transition: opacity .6s;
 }
-html.no-gl:is([data-place="work"], [data-place="read"], [data-place="desk"]) .hub-sky { opacity: .5; }
-html.no-gl[data-place="desk"] .hub-sky { opacity: .32; }
-/* Gemalte Welten in den Farben von launcher-scene.js: ohne WebGL2 und solange die Vorschauen noch nicht gerechnet sind. */
-:root, [data-world="orbit"] {
-  --sky-core: #06051a; --sky-deep: #0c0824; --sky-band: #3b2378; --sky-rim: #f6d3ee; --sky-glow: rgba(160, 100, 255, .4); --sky-glow-far: rgba(120, 70, 220, .12);
-  --sky-haze: rgba(70, 40, 150, .32); --sky-haze-low: rgba(40, 60, 160, .2); --sky-night: var(--l-night);
-}
-html[data-background="dunes"], [data-world="dunes"] {
-  --sky-core: #120608; --sky-deep: #1d0b0c; --sky-band: #7a3a22; --sky-rim: #ffe2b8; --sky-glow: rgba(255, 150, 90, .38); --sky-glow-far: rgba(220, 90, 70, .12);
-  --sky-haze: rgba(150, 64, 40, .3); --sky-haze-low: rgba(130, 50, 66, .2); --sky-night: #0a0507;
-}
-html[data-background="sea"], [data-world="sea"] {
-  --sky-core: #020812; --sky-deep: #06111d; --sky-band: #1d5a70; --sky-rim: #dffbff; --sky-glow: rgba(80, 230, 200, .34); --sky-glow-far: rgba(60, 140, 230, .12);
-  --sky-haze: rgba(24, 120, 140, .28); --sky-haze-low: rgba(60, 60, 170, .2); --sky-night: #03060b;
-}
-html[data-background="graphite"], [data-world="graphite"] {
-  --sky-core: #0a0a0c; --sky-deep: #111114; --sky-band: #4a4c52; --sky-rim: #f4f5f7; --sky-glow: rgba(225, 228, 236, .26); --sky-glow-far: rgba(180, 184, 196, .08);
-  --sky-haze: rgba(70, 72, 80, .26); --sky-haze-low: rgba(50, 52, 58, .2); --sky-night: #060607;
-}
-html[data-background="bay"], [data-world="bay"] {
-  --sky-core: #050a0b; --sky-deep: #0a1414; --sky-band: #1c2a30; --sky-rim: #c8f6ff; --sky-glow: rgba(70, 190, 255, .4); --sky-glow-far: rgba(40, 150, 200, .14);
-  --sky-haze: rgba(20, 90, 120, .26); --sky-haze-low: rgba(30, 60, 150, .18); --sky-night: #02060b;
-}
+html.no-gl:is([data-place="work"], [data-place="read"]) .hub-sky { opacity: .38; }
+html.no-gl[data-place="desk"] .hub-sky { opacity: .26; }
+@media (max-width: 1180px) { html.no-gl[data-place="orbit"] .hub-sky { opacity: .6; } }
 
 /* ───── Rahmen ───── */
 .app-shell { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: var(--hub-top) var(--hub-gutter) var(--hub-gutter); }
 .workspace { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .sidebar { display: none; }
 /* Unter den Bahnen und unter der Station bleibt die Liste stehen, aber unsichtbar. */
-body.launcher-open .workspace, body.station-open .workspace, body.station-open .launcher { visibility: hidden; }
+body.launcher-open .workspace, body.station-open :is(.workspace, .launcher, .sidebar) { visibility: hidden; }
+/* Auch eingeblendete Git-Karten mit eigener visibility verschwinden als Ganzes. */
+body.station-open :is(.workspace, .sidebar) { opacity: 0; pointer-events: none; }
 body.station-open { overflow: hidden; }
 
 /* ───── Kopfzeile: Orte, ein Feld, ein Menü ───── */
@@ -88,7 +65,7 @@ body.station-open { overflow: hidden; }
 .side-link.active + .side-more { color: var(--l-on-light); }
 .side-more:hover, .side-more[aria-expanded="true"] { background: rgba(127, 127, 127, .26); }
 /* Was Aufmerksamkeit braucht, steht als eigenes Zeichen neben den Orten und verschwindet, wenn nichts anliegt. */
-.hub-attention { color: var(--l-dirty-ink); border-color: color-mix(in srgb, var(--l-dirty) 42%, transparent); }
+.hub-places .hub-attention { color: var(--l-dirty-ink); border-color: color-mix(in srgb, var(--l-dirty) 42%, transparent); }
 .hub-attention b { font: 600 13px/1 var(--font-ui); }
 .hub-attention.active { background: var(--l-dirty); border-color: var(--l-dirty); color: #1d1300; }
 
@@ -175,42 +152,82 @@ body.launcher-open .hub-palette > :is(i, span), .hub-find:not(:has(.global-searc
   .view-switch button { width: 32px; }
   .hub-brand { font-size: 20px; }
 }
-@media (max-width: 540px) { .hub-top { column-gap: 6px; } }
+@media (max-width: 540px) {
+  .hub-top, .hub-places { column-gap: 6px; }
+  body.launcher-open .hub-palette, .hub-find:not(:has(.global-search)) .hub-palette { justify-content: center; padding: 0; color: var(--l-muted); }
+  body.launcher-open .hub-palette > span, .hub-find:not(:has(.global-search)) .hub-palette > span { display: none; }
+  body.launcher-open .hub-palette::after, .hub-find:not(:has(.global-search)) .hub-palette::after { content: "Befehle"; }
+  .hub-find .global-search { padding-left: 10px; }
+  .hub-find .global-search input { font-size: 16px; }
+  .hub-places, .hub-nav, .hub-nav .side-link { min-width: 0; }
+  .hub-nav .side-link { padding-inline: 10px; gap: 5px; }
+  .hub-nav .side-link small { overflow: hidden; text-overflow: ellipsis; opacity: 1; }
+  #place-projects:has(small:not(:empty)) > span { display: none; }
+  .hub-nav .side-link small::before { content: none; }
+  .side-more, .hub-attention, .git-page-link { flex: none; }
+  .hub-attention { padding-inline: 10px; }
+}
+@media (max-width: 375px) {
+  .hub-nav .side-link b { display: none; }
+  body.launcher-open .hub-palette::after, .hub-find:not(:has(.global-search)) .hub-palette::after, .hub-find .global-search-icon { display: none; }
+}
 
 /* ───── Hintergrund wählen ───── */
 /* Ein Blatt unter dem Knopf in der Kopfzeile; der Himmel wechselt schon beim Auswählen dahinter. */
 .background-dialog {
   position: fixed; inset: calc(var(--hub-top) - 12px) var(--hub-gutter) auto auto; margin: 0; padding: 0;
-  width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - var(--hub-top)); overflow: auto;
-  color: var(--l-ink); background: var(--l-glass-solid); border: 1px solid var(--l-line-strong); border-radius: 22px; box-shadow: var(--l-glass-shadow);
+  width: min(760px, calc(100vw - 2 * var(--hub-gutter))); max-height: calc(100dvh - var(--hub-top)); overflow: auto;
+  color: var(--l-ink); background: var(--l-glass-solid), var(--l-night); border: 1px solid var(--l-line-strong); border-radius: 22px; box-shadow: var(--l-glass-shadow);
 }
 .background-dialog::backdrop { background: rgba(3, 5, 9, .12); }
 .background-sheet { padding: 18px; }
 .background-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .background-sheet h2 { margin: 0; font-size: 19px; font-weight: 580; letter-spacing: -.03em; }
-/* Drei Welten je Reihe, auf dem Telefon zwei; eine unvollständige letzte Reihe steht in der Mitte. */
-.background-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.background-grid label { position: relative; flex: 0 0 calc((100% - 20px) / 3); min-width: 0; cursor: pointer; }
-.background-card { display: grid; position: relative; padding: 5px 5px 11px; border-radius: 15px; border: 1px solid var(--l-line); background: var(--l-fill); transition: border-color .16s, background .16s; }
+.background-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.background-grid label { position: relative; display: grid; cursor: pointer; }
+.background-card {
+  position: relative; display: flex; flex-direction: column; padding: 4px 4px 12px;
+  border-radius: 15px; border: 1px solid var(--l-line); background: var(--l-fill); overflow: hidden;
+  transition: border-color .16s, background .16s;
+}
 .background-grid label:hover .background-card { border-color: var(--l-line-strong); background: var(--l-hover); }
-.background-grid input:checked + .background-card { border-color: var(--l-ink); background: var(--l-hover); }
+.background-grid input:checked + .background-card { border-color: var(--l-ink); background: var(--l-active); }
 .background-grid input:focus-visible + .background-card { outline: 2px solid var(--l-ink); outline-offset: 3px; }
 .background-grid input:checked + .background-card::after {
-  content: ""; position: absolute; z-index: 2; top: 12px; right: 12px; width: 20px; height: 20px; border-radius: 50%;
+  content: ""; position: absolute; top: 11px; right: 11px; width: 20px; height: 20px; border-radius: 50%;
   background: var(--l-light) no-repeat center / 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.2 4.3 8.5 11 1.5' fill='none' stroke='%2317191c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   box-shadow: 0 1px 6px rgba(0, 0, 0, .5);
 }
-.background-card strong, .background-card small { margin-inline: 6px; }
-.background-card strong { margin-top: 9px; font-size: 14px; font-weight: 600; }
-.background-card small { margin-top: 2px; color: var(--l-muted); font-size: 12px; }
-/* Die Vorschau ist ein Standbild der Szene (background-picker.js); bis dahin steht der gemalte Planet darin. */
-.background-preview { position: relative; display: block; aspect-ratio: 1.95; overflow: hidden; border-radius: 10px; background: var(--sky-night); container-type: size; }
-.background-preview::before { content: ""; position: absolute; inset: 0; --planet-x: -1cqw; --planet-y: 50%; --planet-r: 32cqw; }
-.background-preview canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; animation: l-fade-in .5s ease both; }
-@media (max-width: 540px) {
-  .background-dialog { inset: auto 0 max(12px, env(safe-area-inset-bottom)) 0; margin-inline: auto; max-height: calc(100dvh - 24px); }
+.background-card strong, .background-card small { margin-inline: 8px; }
+.background-card strong { margin-top: 10px; }
+.background-sheet strong { display: block; font-size: 14px; font-weight: 600; }
+.background-sheet small { display: block; margin-top: 3px; color: var(--l-muted); font-size: 12px; }
+.background-preview { aspect-ratio: 16 / 9; border-radius: 10px; background: var(--l-night) center / cover; }
+.background-motion {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer;
+  margin-top: 18px; padding: 16px 3px 1px; border-top: 1px solid var(--l-line);
+}
+.background-motion input {
+  appearance: none; flex: none; width: 38px; height: 22px; margin: 0; padding: 3px; border-radius: 16px;
+  background: var(--l-line-strong); cursor: inherit; transition: background .2s;
+}
+.background-motion input::before {
+  content: ""; display: block; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--l-ink); transition: transform .2s;
+}
+.background-motion input:checked { background: var(--l-light); }
+.background-motion input:checked::before { background: var(--l-on-light); transform: translateX(16px); }
+.background-motion:has(:disabled) { cursor: default; }
+.background-motion input:disabled { opacity: .55; }
+@media (forced-colors: active) { .background-motion input { appearance: auto; } }
+@media (max-width: 720px) {
+  .background-dialog { inset: auto 0 max(12px, env(safe-area-inset-bottom)) 0; margin-inline: auto; width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
   .background-sheet { padding: 14px; }
-  .background-grid label { flex-basis: calc((100% - 10px) / 2); }
+  .background-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .background-card small { display: none; }
+  .background-card strong { margin-top: 7px; }
+  .background-card { padding-bottom: 8px; }
+  .background-preview { aspect-ratio: 2.15; }
 }
 
 /* ───── Git-Zentrale ───── */

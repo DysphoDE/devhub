@@ -1,107 +1,136 @@
-// Befehlspalette: ⌘K bzw. Strg K öffnet eine Suche über Projekte, Aktionen und nicht geklonte Repositories.
-// Die Einträge liefert app.js über `items()`, hier liegen nur Darstellung, Suche und Tastatursteuerung.
-export function createPalette({ items, escapeHtml: esc, onOpen }) {
+import { highlight, searchScore, searchWords } from "./search.js";
+
+const pageSize = 40;
+
+// Erst alle Treffer ermitteln. Die Übersicht reserviert je Bereich einige Plätze,
+// die Einzelansichten lassen sich ohne erneute Suche schrittweise erweitern.
+export function paletteGroups(items, words, scope = "Alle", limit = pageSize) {
+  const overview = scope === "Alle";
+  const groups = new Map();
+  for (const item of items) {
+    if (!overview && item.group !== scope) continue;
+    if (overview && !words.length && !["Projekte", "Befehle"].includes(item.group)) continue;
+    const score = searchScore(item.label, `${item.hint || ""} ${item.keywords || ""}`, words);
+    if (score < 0) continue;
+    if (!groups.has(item.group)) groups.set(item.group, []);
+    groups.get(item.group).push({ item, score });
+  }
+  return [...groups].map(([name, matches]) => {
+    matches.sort((a, b) => b.score - a.score || (b.item.rank || 0) - (a.item.rank || 0));
+    const max = overview ? (words.length ? 6 : 4) : limit;
+    return { name, score: matches[0].score, count: matches.length, items: matches.slice(0, max).map(({ item }) => item) };
+  }).sort((a, b) => b.score - a.score || Number(b.name === "Projekte") - Number(a.name === "Projekte"));
+}
+
+export function createPalette({ items, escapeHtml: esc, projectIcon, onOpen }) {
   const dialog = document.querySelector("#palette");
   const input = document.querySelector("#palette-input");
+  const scopes = document.querySelector("#palette-scopes");
   const list = document.querySelector("#palette-list");
+  const submit = document.querySelector("#palette-submit");
+  const editor = document.querySelector("#palette-editor-key").parentElement;
+  const browser = document.querySelector("#palette-browser-key").parentElement;
+  let catalog = [];
+  let scope = "Alle";
+  let limit = pageSize;
   let results = [];
-  let active = 0;
+  let active = -1;
 
-  const fold = (value) => String(value ?? "").toLocaleLowerCase("de").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
-
-  // Jedes Suchwort muss vorkommen. Treffer am Anfang des Titels oder eines Wortes stehen weiter oben.
-  function score(item, words) {
-    if (!words.length) return item.rank ?? 0;
-    const label = fold(item.label);
-    const haystack = `${label} ${fold(item.hint)} ${fold(item.keywords)}`;
-    let total = 0;
-    for (const word of words) {
-      const index = haystack.indexOf(word);
-      if (index < 0) return -1;
-      if (label.startsWith(word)) total += 30;
-      else if (label.includes(` ${word}`) || label.includes(`-${word}`)) total += 18;
-      else if (label.includes(word)) total += 10;
-      else total += 2;
-    }
-    return total + (item.rank ?? 0);
-  }
-
-  function highlight(text, words) {
-    const source = String(text);
-    const folded = fold(source);
-    const marks = new Array(source.length).fill(false);
-    for (const word of words) {
-      let index = folded.indexOf(word);
-      while (index >= 0 && word) { for (let i = index; i < index + word.length && i < marks.length; i += 1) marks[i] = true; index = folded.indexOf(word, index + word.length); }
-    }
-    let html = "";
-    let open = false;
-    for (let i = 0; i < source.length; i += 1) {
-      if (marks[i] && !open) { html += "<mark>"; open = true; }
-      if (!marks[i] && open) { html += "</mark>"; open = false; }
-      html += esc(source[i]);
-    }
-    return html + (open ? "</mark>" : "");
-  }
-
-  function render() {
-    const words = fold(input.value).split(/\s+/).filter(Boolean);
-    const groups = ["Projekte", "Befehle", "Von GitHub klonen"];
-    results = items()
-      .map((item) => ({ item, value: score(item, words) }))
-      .filter(({ value }) => value >= 0)
-      .sort((a, b) => groups.indexOf(a.item.group) - groups.indexOf(b.item.group) || b.value - a.value)
-      .slice(0, 40)
-      .map(({ item }) => item);
-    if (active >= results.length) active = Math.max(0, results.length - 1);
-    if (!results.length) {
-      list.innerHTML = `<p class="wb-palette-empty">Nichts gefunden für „${esc(input.value.trim())}“.</p>`;
+  function select(index, scroll = true) {
+    const previous = list.querySelector(".active");
+    previous?.classList.remove("active");
+    previous?.setAttribute("aria-selected", "false");
+    active = index;
+    const item = results[index];
+    submit.closest("footer").hidden = !item;
+    if (!item) {
       input.removeAttribute("aria-activedescendant");
       return;
     }
-    let group = "";
-    list.innerHTML = results.map((item, index) => {
-      const heading = item.group !== group ? `<p class="wb-palette-group" role="presentation">${esc((group = item.group))}</p>` : "";
-      return `${heading}<button type="button" class="wb-palette-item ${index === active ? "active" : ""}" id="palette-item-${index}" role="option" aria-selected="${index === active}" data-palette-index="${index}" tabindex="-1">
-        <i class="fa-solid fa-${esc(item.icon)}" aria-hidden="true"></i><span>${highlight(item.label, words)}</span>${item.hint ? `<small>${esc(item.hint)}</small>` : ""}</button>`;
-    }).join("");
-    input.setAttribute("aria-activedescendant", `palette-item-${active}`);
-    list.querySelector(".wb-palette-item.active")?.scrollIntoView({ block: "nearest" });
+    const row = list.querySelector(`#palette-item-${active}`);
+    row.classList.add("active");
+    row.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", row.id);
+    submit.textContent = item.more ? "Mehr anzeigen" : item.project ? "Station öffnen" : "Ausführen";
+    editor.hidden = !item.editor;
+    browser.hidden = !item.browser;
+    if (scroll) row.scrollIntoView({ block: "nearest" });
   }
 
-  function move(step) {
-    if (!results.length) return;
-    active = (active + step + results.length) % results.length;
+  function render({ previous, index = 0 } = {}) {
+    const words = searchWords(input.value);
+    const groups = paletteGroups(catalog, words, scope, limit);
+    results = [];
+    function row(item) {
+      const i = results.push(item) - 1;
+      const icon = item.project ? projectIcon(item.project) : `<i class="fa-solid fa-${esc(item.icon)}" aria-hidden="true"></i>`;
+      const star = item.favorite ? '<i class="fa-solid fa-star launcher-star" aria-label="Favorit"></i>' : "";
+      return `<button type="button" class="wb-palette-item${item.more ? " more" : ""}" id="palette-item-${i}" role="option" aria-selected="false" data-palette-index="${i}" tabindex="-1">
+        ${icon}<span class="wb-palette-label">${star}${item.more ? esc(item.label) : highlight(item.label, words, esc)}</span>
+        ${item.hint ? `<small class="${item.running ? "live" : ""}">${highlight(item.hint, words, esc)}</small>` : ""}</button>`;
+    }
+    list.innerHTML = groups.map(({ name, count, items }) => {
+      const label = scope === "Alle" ? `Alle ${count} ${name === "GitHub" ? "Repositories" : name} anzeigen` : `Weitere anzeigen (${count - items.length})`;
+      const more = count > items.length ? { more: name, icon: "arrow-right", label } : null;
+      return `<p class="wb-palette-group" role="presentation">${name === "GitHub" ? "Von GitHub klonen" : name} <span>${count}</span></p>${items.map(row).join("")}${more ? row(more) : ""}`;
+    }).join("") || `<p class="wb-palette-empty">${words.length ? `Keine Treffer für „${esc(input.value.trim())}“.` : "Keine Einträge in diesem Bereich."}</p>`;
+    if (previous) {
+      index = results.findIndex((entry) => entry.projectId === previous.projectId && entry.group === previous.group && entry.label === previous.label);
+    } else if (!index) list.scrollTop = 0;
+    select(results.length ? index : -1);
+  }
+
+  function search(nextScope) {
+    scope = nextScope;
+    limit = pageSize;
+    for (const button of scopes.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.scope === scope));
     render();
   }
 
   function execute(index, modifier = null) {
     const item = results[index];
     if (!item) return;
+    if (item.more) {
+      if (scope === "Alle") search(item.more);
+      else { limit += pageSize; render({ index }); }
+      input.focus();
+      return;
+    }
     const action = modifier === "editor" ? item.editor : modifier === "browser" ? item.browser : item.run;
     if (!action) return;
     dialog.close();
     action();
   }
 
-  function open(query = "") {
-    input.value = query;
-    active = 0;
-    onOpen?.();
-    render();
-    if (!dialog.open) dialog.showModal();
-    input.focus();
-    input.select();
+  function refreshCatalog() {
+    catalog = items();
+    scopes.querySelector('[data-scope="GitHub"]').hidden = !catalog.some((item) => item.group === "GitHub");
   }
 
-  input.addEventListener("input", () => { active = 0; render(); });
+  function open(initialScope = "Alle") {
+    input.value = "";
+    onOpen?.();
+    refreshCatalog();
+    search(initialScope);
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+  }
+
+  input.addEventListener("input", () => { limit = pageSize; render(); });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown") { event.preventDefault(); move(1); return; }
-    if (event.key === "ArrowUp") { event.preventDefault(); move(-1); return; }
-    if (event.key === "Enter") {
+    if (event.isComposing || !results.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = event.key === "ArrowDown" ? active + 1 : Math.max(0, active) - 1;
+      select((next + results.length) % results.length);
+    } else if (event.key === "Enter") {
       event.preventDefault();
       execute(active, event.metaKey || event.ctrlKey ? "editor" : event.altKey ? "browser" : null);
     }
+  });
+  scopes.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-scope]");
+    if (button) { search(button.dataset.scope); input.focus(); }
   });
   list.addEventListener("click", (event) => {
     const button = event.target.closest("[data-palette-index]");
@@ -109,12 +138,15 @@ export function createPalette({ items, escapeHtml: esc, onOpen }) {
   });
   list.addEventListener("mousemove", (event) => {
     const button = event.target.closest("[data-palette-index]");
-    if (!button || Number(button.dataset.paletteIndex) === active) return;
-    active = Number(button.dataset.paletteIndex);
-    list.querySelectorAll(".wb-palette-item").forEach((node, index) => { node.classList.toggle("active", index === active); node.setAttribute("aria-selected", String(index === active)); });
-    input.setAttribute("aria-activedescendant", `palette-item-${active}`);
+    if (button && Number(button.dataset.paletteIndex) !== active) select(Number(button.dataset.paletteIndex), false);
   });
+  document.querySelector("#palette-close").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener("close", () => { if (!dialog.open) { catalog = []; results = []; list.replaceChildren(); } });
 
-  return { open, refresh: () => { if (dialog.open) render(); }, get isOpen() { return dialog.open; } };
+  return { open, refresh() {
+    if (!dialog.open) return;
+    refreshCatalog();
+    render({ previous: results[active] });
+  } };
 }

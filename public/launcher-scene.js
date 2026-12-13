@@ -6,12 +6,16 @@
 // Git-Zentrale in jeder Welt gleich liegen. Was der Kreis ist und was um ihn geschieht, ist in jeder Welt etwas
 // anderes: im Orbit ein Planet im Nebel mit Lichtfäden, im Dünenlicht ein Wüstenplanet mit Ringen aus Sand,
 // im Eismeer ein Planet, der im spiegelnden Polarmeer versinkt, im Graphit eine Metallkugel über Höhenlinien,
-// in der Brandung Land am Meer, dessen Küste dem Kreis nur ungefähr folgt. Jede Welt antwortet auf ihre Art auf
-// Starts, laufende Projekte und den Zeiger.
+// in der Brandung eine Küste. In den Bergen und über der Stadt steht die Scheibe hinter dem Horizont,
+// in der Jadeseide schwebt sie vor Stoffbahnen. Jede Welt antwortet auf Starts, laufende Projekte und den Zeiger.
 //
 // Der Himmel ist Kulisse für ein Werkzeug und soll Akku und Grafikkarte schonen: er zeichnet im festen Takt (PACE)
 // statt mit der Bildwiederholrate, ruht als Standbild, wenn niemand etwas tut oder das Fenster den Fokus verliert
 // (AWAKE), misst, was ein Bild kostet, und wird einfacher, wenn es zu viel ist (BUDGET).
+
+import { NEON_SKY } from "./sky-neon.js";
+import { PEAKS_SKY } from "./sky-peaks.js";
+import { JADE_SKY } from "./sky-jade.js";
 
 // Ab dieser Fensterbreite setzt launcher.js die Gruppen frei um den Planeten (wie in launcher.css).
 const WIDE = 1181;
@@ -36,8 +40,17 @@ const QUAD_VERTEX = `#version 300 es
 layout(location=0) in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0., 1.); }`;
 
-const NOISE = `
+// Die feine Körnung gehört ins letzte Bild, sonst zeigen dunkle Verläufe Streifen.
+const FINISH = `
+uniform float uGain;
 float hash21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec3 finishSky(vec3 col) {
+  col = clamp(col, 0., 1.) * uGain;
+  float grain = hash21(gl_FragCoord.xy + fract(uTime) * 61.) - .5;
+  return col + grain * (1.6 / 255. + col * .035);
+}`;
+
+const NOISE = `
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6. - 15.) + 10.);
   return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
@@ -85,13 +98,15 @@ const vec3 SUN = vec3(.5817, .0401, -.8124);`;
 
 // Hintergrund: Raum, Planet, Randlicht und Atmosphäre. Jede Welt liefert rimTint, space, planet und outer.
 // Eine Welt, deren Bild anders aufgebaut ist (SCENE, etwa mit Horizont), liefert stattdessen scene und rechnet alles selbst.
-// Läuft in einen kleineren Puffer (alles darin ist weich), die feinen Dinge kommen danach in voller Auflösung.
+// Bei gleicher Auflösung direkt aufs Fenster, sonst über einen kleineren Puffer.
 const skyFragment = (world) => `#version 300 es
 precision highp float;
 uniform vec2 uRes, uBuf, uShift, uPulse;
 uniform vec3 uPlanet, uTone, uPointer;
 uniform float uTime, uIntro, uToneMix, uEnergy;
+uniform bool uDirect;
 out vec4 outColor;
+${FINISH}
 ${NOISE}
 ${world}
 
@@ -117,7 +132,7 @@ void main() {
 #endif
   vec2 v = p / uRes - .5;
   col *= 1. - .42 * smoothstep(.35, .95, length(v * vec2(1., .82)));
-  outColor = vec4(col, 1.);
+  outColor = vec4(uDirect ? finishSky(col) : col, 1.);
 }`;
 
 // ───── Orbit: violetter Nebel, ein Planet mit Wolkenbändern ─────
@@ -136,11 +151,14 @@ vec3 space(vec2 q) {
   float cloud = smoothstep(.40, .80, n);
   float veil = smoothstep(.45, .85, fbm(q * 1.6 - warp * 1.2 + vec2(9., 3.)));
   vec3 col = mix(vec3(.006, .007, .022), vec3(.014, .009, .036), smoothstep(-.6, .9, q.y * .5 + warp.x));
-  col += vec3(.21, .075, .50) * cloud * cloud * .95;
-  col += vec3(.05, .11, .44) * veil * cloud * .85;
-  col += vec3(.55, .14, .42) * pow(cloud, 5.) * .36;
-  // Dunkle Staubbahnen geben dem Nebel Tiefe.
-  col *= 1. - .55 * smoothstep(.52, .78, fbm(q * 2.3 + warp * 2. + vec2(31., 5.))) * cloud;
+  // Am staubigen Rand des Nebels kippt Violett in Eisblau. Für den hellen Saum
+  // genügt dasselbe Rauschen wie für die Staubbahnen.
+  float dust = fbm(q * 2.3 + warp * 2. + vec2(31., 5.));
+  float seam = 1. - smoothstep(.0, .13, abs(dust - .51));
+  vec3 mist = mix(vec3(.26, .075, .52), vec3(.045, .28, .62), veil);
+  col += mist * cloud * (.18 + .78 * cloud + .38 * seam * seam);
+  col += vec3(.60, .13, .32) * pow(cloud, 5.) * .43;
+  col *= 1. - .64 * smoothstep(.49, .76, dust) * cloud;
   return col;
 }
 
@@ -153,11 +171,12 @@ vec3 planet(vec2 q, float z, vec3 tint, float lit) {
   float bands = fbm3(vec3(sp.x * 1.3, sp.y * 4.2, sp.z * 1.3) + warp * 1.9);
   float storm = fbm3low(sp * 5.2 + warp * 2.6);
   float tex = smoothstep(.30, .78, bands * .75 + storm * .36);
+  float curls = sin(bands * 37. + storm * 18.);
   float amb = .22 + .78 * smoothstep(-1., 1., q.x);
   vec3 col = vec3(.008, .006, .020);
-  col += vec3(.115, .045, .25) * tex * amb * (.35 + .65 * z);
+  col += mix(vec3(.08, .045, .28), vec3(.22, .066, .24), storm) * tex * amb * (.54 + .46 * z + curls * .1);
   col += vec3(.018, .028, .10) * (1. - tex) * amb * .45;
-  float diffuse = max(dot(n, normalize(vec3(.58, .04, -.81))), 0.);
+  float diffuse = max(dot(n, SUN), 0.);
   col += tint * diffuse * (.5 + 1.7 * tex) * 1.5 * lit;
   col += tint * pow(1. - z, 5.) * .9 * lit;
   col += vec3(1., .93, .97) * pow(1. - z, 16.) * .85 * lit;
@@ -233,6 +252,10 @@ vec4 rings(vec2 q, float rise) {
   // Die Sonne steht rechts hinter dem Planeten: der Sand dort leuchtet im Gegenlicht, vorn liegt er im Halbdunkel.
   float backlit = .5 + .5 * cos(phi + .75);
   float light = (.30 + .70 * backlit * backlit) * (.6 + .65 * clumps + glitter);
+  // Die freiliegenden Kanten der großen Lücken fangen das Gegenlicht.
+  float rim = min(abs(R - 1.956), abs(R - 2.454));
+  float gold = (1. - smoothstep(0., .007 + px, rim)) * backlit;
+  sand += vec3(1., .79, .53) * gold * (1. + clumps);
 
   // Startwelle: ein Lichtstoß wandert von innen nach außen durch die Ringe.
   float wave = uPulse.y * exp(-pow((R - 1.2 - uPulse.x * 1.5) / .1, 2.));
@@ -370,8 +393,9 @@ vec3 aurora(vec2 q, float rise) {
     float reach = .04 + .96 * smoothstep(.3, .66, noise(vec2(x * .7 - t * .5, k * 4. + 2.)));
     float surge = uPulse.y * exp(-pow((q.x - .9 - uPulse.x * 2.2) / .5, 2.));
     float fold = 1. + 2.6 * abs(lean);
-    vec3 low = mix(vec3(.22, 1., .50), vec3(.08, .78, .90), smoothstep(.04, .5, h));
-    vec3 light = low * smoothstep(0., .03, h) * exp(-h * 2.1) * fold + vec3(.60, .20, 1.) * smoothstep(.15, .65, h) * smoothstep(1.5, .8, h) * exp(-h * 1.6) * .6;
+    vec3 low = mix(vec3(.16, 1., .56), vec3(.08, .64, .96), smoothstep(.04, .5, h));
+    vec3 crown = mix(vec3(.38, .14, 1.), vec3(.96, .18, .64), wander);
+    vec3 light = low * smoothstep(0., .03, h) * exp(-h * 2.5) * fold + crown * smoothstep(.18, .66, h) * (1. - smoothstep(.66, 1.45, h)) * .34;
     sum += mix(light, uTone * dot(light, vec3(.4)), uToneMix * .3) * rays * reach * (.62 - k * .06) * (1. + surge * 1.6);
   }
   float open = smoothstep(0., 1., rise * 1.6 - q.x * .2);
@@ -433,8 +457,8 @@ vec3 above(vec2 q, float edge, float rise) {
     vec2 source = q - vec2(1.03, 0.);
     col += mix(tint, vec3(1.), .35) * exp(-source.x * source.x * 16. - source.y * source.y * 60.) * .34 * lit;
     // Eisberge: dunkles Eis, die Kuppen im Polarlicht, die Flanken zum Planeten hin im Randlicht.
-    float top = bergs(q.x);
-    if (alt < top + edge * 2.) {
+    float top = alt < .14 + edge * 2. ? bergs(q.x) : 0.;
+    if (top > 0. && alt < top + edge * 2.) {
       float up = alt / max(top, 1e-4);
       float flank = clamp((bergs(q.x + .01) - top) * 40., -1., 1.);
       // Gebrochenes Eis: Flächen, die zum Planeten stehen, fangen sein Randlicht; die Kuppen stehen im Polarlicht.
@@ -471,9 +495,11 @@ vec3 scene(vec2 q, float edge, float rise) {
   col += vec3(.050, .135, .160) * exp(-s * 34.) * (.35 + .65 * rise) * .6;
   // Eisschollen: helle Platten mit dunklen Rinnen dazwischen, in Feldern. Jede hat zum Betrachter hin eine
   // dunkle Bruchkante. Vor dem Spiegelbild des Planeten bleibt das Wasser frei.
+  if (s < .06 || length(q) < 1.04) return col;
   vec2 fp = w * vec2(.8, 2.1) + vec2(uTime * .012, 0.);
-  vec2 cell = cells(fp);
   float pack = smoothstep(.3, .5, noise(w * vec2(.3, .7) + vec2(uTime * .004, 3.)));
+  if (pack == 0.) return col;
+  vec2 cell = cells(fp);
   float there = step(.3, cell.y) * pack * smoothstep(.06, .2, s) * smoothstep(1.04, 1.3, length(q));
   if (there > 0. && cell.x > .03) {
     float plate = smoothstep(.07, .10, cell.x);
@@ -517,7 +543,10 @@ vec3 space(vec2 q) {
   float px = uRes.x / (uBuf.x * uPlanet.z), css = uBuf.x / uRes.x;
   float h = max(length(q) - 1., 0.);
   float f = terrain(q);
-  vec2 grad = (vec2(terrain(q + vec2(px, 0.)), terrain(q + vec2(0., px))) - f) / px;
+  // Die Hardware liefert die Steigung benachbarter Pixel. Nur am Rand der Kugel,
+  // wo nicht alle Nachbarn Gelände sind, nehmen wir die Steigung des ersten Rings.
+  vec2 grad = vec2(dFdx(f), -dFdy(f)) / px;
+  if (h < 3. * px) grad = q * (.95 * LEVELS);
   float steep = max(length(grad), 1e-3);
   float level = floor(f), index = floor(f + .5);
   float rise = smoothstep(0., 1., uIntro);
@@ -546,6 +575,7 @@ vec3 space(vec2 q) {
   silver = mix(silver, uTone, uToneMix * .5);
   col += silver * line * (.20 + .40 * major) * (1. + sweep * 1.3 + wave * 3.) * (.85 + .3 * uEnergy);
   col += silver * wave * .03;
+  col += silver * major * exp(-dist * .34 / css) * (.055 + .08 * sweep);
 
   // Lichter laufen die Linien entlang, jedes mit kurzem Schweif; je mehr läuft, desto mehr Linien tragen eines.
   float seed = hash21(vec2(index, 3.));
@@ -624,8 +654,10 @@ const vec2 LAMP = vec2(.8692, -.6206);
 vec3 beam(vec2 q) {
   vec2 rel = q - LAMP;
   float r = length(rel);
-  float cone = pow(max(cos(atan(rel.y, rel.x) - uTime * .24), 0.), 150.);
-  return vec3(1., .90, .68) * (cone * exp(-r * .95) * smoothstep(0., .05, r) * .24 + exp(-r * 26.) * .07) * (1. + 2.5 * uPulse.y);
+  vec2 aim = vec2(cos(uTime * .24), sin(uTime * .24));
+  float alignment = max(dot(rel, aim) / max(.0001, r), 0.);
+  float cone = pow(alignment, 150.) * .22 + pow(alignment, 1200.) * .14;
+  return vec3(1., .84, .55) * (cone * exp(-r * .95) * smoothstep(0., .05, r) + exp(-r * 25.) * .43) * (1. + 2.5 * uPulse.y);
 }
 
 // Wann die nächste Welle ankommt: überall im gleichen Takt, entlang der Küste versetzt.
@@ -697,13 +729,13 @@ vec3 sea(vec2 q, float h, float angle, vec3 tint, float lit, float rise) {
     float bed = fbm(q * 6.5 + vec2(3., 1.));
     float reef = smoothstep(.50, .64, bed) * smoothstep(.012, .06, hh) * (.75 + .25 * smoothstep(.3, .1, hh));
     float bar = exp(-pow((hh - .09 - (warp.x - .5) * .07) / .024, 2.)) * (1. - reef);
-    vec3 lagoon = mix(vec3(.034, .205, .200), vec3(.010, .058, .070), reef * .9) * (.72 + .56 * bed) + vec3(.045, .120, .105) * bar;
+    vec3 lagoon = mix(vec3(.019, .29, .26), vec3(.010, .058, .085), reef * .9) * (.72 + .56 * bed) + vec3(.045, .165, .125) * bar;
     col = mix(col, lagoon, max(clear, shoal * (.42 + .3 * bed)));
   }
   col += vec3(.025, .055, .085) * moon;
   // Plankton in Schwaden; es glimmt stärker, je mehr läuft.
   float bloom = smoothstep(.5, .88, fbm(q * 1.15 + warp * 1.7 + vec2(2., 5.)));
-  col += vec3(.010, .09, .11) * bloom * bloom * (.5 + .5 * uEnergy);
+  col += vec3(.010, .16, .19) * bloom * bloom * (.68 + .5 * uEnergy);
   // Die Wellen. ph wächst mit der Zeit: jeder Kamm wandert zur Küste.
   float w = mix(q.x * .95 - q.y * .3, hh + 1., exp(-hh * 1.4)) + (warp.y - .5) * .35;
   float ph = w * 34. + uTime * .8 + (noise(q * 1.8) - .5) * 3.6 + (noise(q * 5.3 + 3.) - .5) * 1.1;
@@ -748,12 +780,14 @@ vec3 sea(vec2 q, float h, float angle, vec3 tint, float lit, float rise) {
   col += mix(tint, vec3(1.), .3) * exp(-source.x * source.x * 14. - source.y * source.y * 3.) * .2 * lit;
   // Ein Fischerboot liegt draußen vor Anker und schwojt langsam; seine Laterne spiegelt sich im Wasser.
   vec2 at = q - vec2(1.60, .46) - vec2(sin(uTime * .05), cos(uTime * .037)) * .02;
-  float yaw = .5 + .35 * sin(uTime * .031), yc = cos(yaw), ys = sin(yaw);
-  vec2 bq = vec2(yc * at.x + ys * at.y, yc * at.y - ys * at.x) / vec2(.021, .0072);
-  float hull = smoothstep(1., .78, abs(bq.y) / max(1. - bq.x * bq.x, 1e-3)) * step(abs(bq.x), 1.);
-  col = mix(col, (vec3(.020, .019, .018) + vec3(.050, .044, .036) * smoothstep(.75, .2, abs(bq.y))) * rise, hull);
-  vec2 lantern = bq - vec2(.35, 0.);
-  col += vec3(1., .66, .30) * (exp(-dot(lantern, lantern) * 55.) * 1.5 + exp(-dot(at, at) * 1500.) * .10) * rise;
+  if (dot(at, at) < .008) {
+    float yaw = .5 + .35 * sin(uTime * .031), yc = cos(yaw), ys = sin(yaw);
+    vec2 bq = vec2(yc * at.x + ys * at.y, yc * at.y - ys * at.x) / vec2(.021, .0072);
+    float hull = smoothstep(1., .78, abs(bq.y) / max(1. - bq.x * bq.x, 1e-3)) * step(abs(bq.x), 1.);
+    col = mix(col, (vec3(.020, .019, .018) + vec3(.050, .044, .036) * smoothstep(.75, .2, abs(bq.y))) * rise, hull);
+    vec2 lantern = bq - vec2(.35, 0.);
+    col += vec3(1., .66, .30) * (exp(-dot(lantern, lantern) * 18.) * 1.5 + exp(-dot(at, at) * 1800.) * .27) * rise;
+  }
   col += beam(q) * rise;
   // Unter dem Zeiger laufen Kreise übers Wasser.
   float touch = length(q - uPointer.xy);
@@ -862,7 +896,7 @@ vec3 land(vec2 q, float b, float angle, vec3 tint, float lit, float rise) {
   col = mix(col, vec3(.55, .56, .54) * amb, smoothstep(.0075, .0055, length(rel)));
   col += beam(q) * rise * .7 + vec3(1., .92, .74) * exp(-dot(rel, rel) * 90000.) * 1.6 * rise;
   const vec2 homes[7] = vec2[7](vec2(-.044, .020), vec2(-.078, .047), vec2(-.031, .073), vec2(-.105, .023), vec2(-.065, .105), vec2(-.132, .086), vec2(-.053, .143));
-  for (int i = 0; i < 7; i++) {
+  if (dot(rel, rel) < .05) for (int i = 0; i < 7; i++) {
     vec2 home = rel - homes[i];
     float flicker = .75 + .25 * sin(uTime * (.4 + float(i) * .13) + float(i) * 2.4);
     col += vec3(1., .62, .26) * (exp(-dot(home, home) * 60000.) * 1.1 + exp(-dot(home, home) * 3500.) * .10) * flicker * (.45 + .55 * hash21(homes[i] * 91.)) * rise;
@@ -882,18 +916,16 @@ vec3 scene(vec2 q, float edge, float rise) {
   return col;
 }`;
 
-// Puffer aufs Fenster ziehen, leicht verrauscht: sonst zeigen dunkle Verläufe Streifen.
+// Nur zum Vergrößern nötig.
 const BLIT_FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uSky;
 uniform vec2 uSize;
-uniform float uGain, uTime;
+uniform float uTime;
 out vec4 outColor;
-float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+${FINISH}
 void main() {
-  vec3 col = texture(uSky, gl_FragCoord.xy / uSize).rgb * uGain;
-  float grain = hash(gl_FragCoord.xy + fract(uTime) * 61.) - .5;
-  outColor = vec4(col + grain * (1.6 / 255. + col * .035), 1.);
+  outColor = vec4(finishSky(texture(uSky, gl_FragCoord.xy / uSize).rgb), 1.);
 }`;
 
 const STAR_VERTEX = `#version 300 es
@@ -1096,8 +1128,15 @@ const WORLDS = {
   dunes: { sky: DUNES_SKY, sharp: true, pixels: 4.2e6, stars: { first: 0, count: 1500, cool: [1, .86, .74], warm: [1, .70, .50], gain: .8, hide: [1.650, -.460, .031] } },
   sea: { sky: SEA_SKY },
   graphite: { sky: GRAPHITE_SKY, sharp: true, pixels: 6e6 },
-  bay: { sky: BAY_SKY, sharp: true, pixels: 4.2e6 }
+  bay: { sky: BAY_SKY, sharp: true, pixels: 4.2e6 },
+  peaks: { sky: PEAKS_SKY },
+  neon: { sky: NEON_SKY },
+  jade: { sky: JADE_SKY }
 };
+
+export function knownWorld(name) {
+  return typeof name === "string" && Object.hasOwn(WORLDS, name) ? name : "orbit";
+}
 
 function hexColor(value) {
   const hex = /^#?([0-9a-f]{6})$/i.exec(String(value).trim())?.[1];
@@ -1106,14 +1145,10 @@ function hexColor(value) {
   return [(number >> 16) / 255, ((number >> 8) & 255) / 255, (number & 255) / 255];
 }
 
-// Takt in Millisekunden je Bild. Der Himmel bewegt sich langsam: 30 Bilder je Sekunde genügen. Nur solange sich der
-// Zeiger über den Bahnen bewegt oder etwas geschieht (Öffnen, Start, Wechsel), sind es bis zu 60; hinter Glasflächen
-// reichen 12. So kostet der Himmel auf jedem Bildschirm gleich viel, auch auf einem mit 120 Hertz.
+// Nur auf den Bahnen bleibt der Himmel nach einer Eingabe länger wach. Nach fünf Sekunden
+// schaltet er einen Gang zurück. Hinter Listen und Diffs wecken ihn nur Szenenwechsel und Starts.
 const PACE = { lively: 1000 / 60, calm: 1000 / 30, resting: 1000 / 12 };
-// Wie lange der Himmel wach bleibt (Millisekunden): nach einer Eingabe, nach einem Ereignis ohne Eingabe und
-// nachdem das Fenster den Fokus verloren hat. Danach steht er als Standbild und kostet nichts, bis sich etwas rührt.
-const AWAKE = { input: 75000, event: 6000, blurred: 4000 };
-// Kostet ein Bild die Grafikkarte dauerhaft mehr als so viele Millisekunden, geht es eine Qualitätsstufe einfacher.
+const AWAKE = { input: 20000, calm: 5000, event: 4000, blurred: 1000 };
 const BUDGET = 12;
 
 // Qualitätsstufen: Auflösung des Himmels je CSS-Pixel, Anteil der Fäden, weicher Schein ja/nein.
@@ -1125,20 +1160,19 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
 
   let resources = null;
   let frame = 0;
+  let delay = 0;
   let last = 0;
-  let time = 40;
+  let time = 52;
   let introStart = -100;
   let tier = 0;
-  let started = 0;
-  // Takt und Ruhe: wann zuletzt gezeichnet und gemessen wurde, bis wann flüssig gezeichnet wird und bis wann überhaupt.
-  let drawn = 0;
   let probed = 0;
   let heavy = 0;
-  let livelyUntil = 0;
+  let late = 0;
   let awakeUntil = 0;
-  const probe = new Uint8Array(4);
+  let calmUntil = 0;
+  let livelyUntil = 0;
   let running = false;
-  let current = Object.hasOwn(WORLDS, world) ? world : "orbit";
+  let current = knownWorld(world);
   let switching = 0;
   let size = { width: 0, height: 0, dpr: 1 };
   let geometry = planetGeometry();
@@ -1222,7 +1256,8 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
     gl.blendFunc(gl.ONE, gl.ONE);
-    return { blit, star, quad, starArray, ribbonBuffer, texture, target, skyWidth: 0, skyHeight: 0, worlds: {} };
+    const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    return { blit, star, quad, starArray, ribbonBuffer, texture, target, timer, query: null, skyWidth: 0, skyHeight: 0, worlds: {} };
   }
 
   // Programme und Fäden einer Welt entstehen erst, wenn sie zum ersten Mal gebraucht wird.
@@ -1231,9 +1266,11 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     if (cached) return cached;
     const world = WORLDS[name];
     const gpu = { sky: program(QUAD_VERTEX, skyFragment(world.sky)), count: 0 };
-    resources.worlds[name] = gpu;
     // Nur der Orbit hat Fäden; die anderen Welten zeichnen alles im Himmel.
-    if (!world.strands) return gpu;
+    if (!world.strands) {
+      resources.worlds[name] = gpu;
+      return gpu;
+    }
     gpu.strand = program(STRAND_VERTEX, STRAND_FRAGMENT);
     const strands = strandData();
     const strandBuffer = buffer(strands);
@@ -1255,16 +1292,21 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     gpu.sparkArray = instanced();
     gl.bindVertexArray(null);
     gpu.count = strands.length / 12;
+    resources.worlds[name] = gpu;
     return gpu;
   }
 
   function resize() {
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    size = { width: innerWidth, height: innerHeight, dpr };
+    // Auch der letzte Durchgang (Körnung, Sterne, Fäden) hat ein Pixelbudget.
+    const orbit = place === "orbit";
+    const pixels = orbit ? 4.2e6 : 2.1e6;
+    const dpr = Math.min(orbit ? 2 : 1, devicePixelRatio || 1, Math.sqrt(pixels / (innerWidth * innerHeight)));
+    size = {
+      width: innerWidth, height: innerHeight, dpr,
+      outputWidth: Math.max(1, Math.round(innerWidth * dpr)), outputHeight: Math.max(1, Math.round(innerHeight * dpr))
+    };
     geometry = planetGeometry(size.width, size.height);
     slide.target = placeShift();
-    canvas.width = Math.max(1, Math.round(size.width * dpr));
-    canvas.height = Math.max(1, Math.round(size.height * dpr));
     mood.dimTarget = restDim();
     sizeSky();
   }
@@ -1276,12 +1318,16 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     // Welten mit feinen Linien (sharp) rechnen ihn in Gerätepixeln, bis zu ihrer eigenen Obergrenze. Hinter den
     // Glasflächen von Station und Git-Zentrale ist er abgedunkelt und großteils verdeckt: dort genügt wieder der weiche.
     const world = WORLDS[current];
-    const fine = world.sharp && place !== "work" && place !== "desk" ? size.dpr : 1;
-    const scale = Math.min(size.dpr, fine * TIERS[tier].sky) * Math.min(1, Math.sqrt((world.pixels ?? 2.6e6) / (size.width * size.height * fine * fine)));
+    const fine = world.sharp && place === "orbit" ? size.dpr : 1;
+    const limit = place === "orbit" ? (world.pixels ?? 2.6e6) : 1.35e6;
+    const scale = Math.min(size.dpr, fine, Math.sqrt(limit / (size.width * size.height))) * TIERS[calm ? 0 : tier].sky;
     const width = Math.max(1, Math.round(size.width * scale)), height = Math.max(1, Math.round(size.height * scale));
-    if (width === resources.skyWidth && height === resources.skyHeight) return;
+    const direct = width === size.outputWidth && height === size.outputHeight;
+    if (width === resources.skyWidth && height === resources.skyHeight && direct === resources.direct) return;
     resources.skyWidth = width;
     resources.skyHeight = height;
+    resources.direct = direct;
+    if (direct) return;
     gl.bindTexture(gl.TEXTURE_2D, resources.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
@@ -1300,49 +1346,56 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     for (let i = 0; i < 3; i += 1) mood.tone[i] += (mood.toneTarget[i] - mood.tone[i]) * ease(4);
   }
 
-  // Zeichnet eine Welt. f beschreibt das Bild: Größe, Zeit, Licht, Zeiger und wohin gezeichnet wird.
-  // direct: der Himmel geht ohne Zwischenpuffer ins Ziel (Vorschau), sonst in den weichen Puffer und von dort hinüber.
-  function paint(f) {
-    const world = WORLDS[f.world];
-    const gpu = gpuWorld(f.world);
+  function draw() {
+    const world = WORLDS[current];
+    const gpu = gpuWorld(current);
     const { sky, strand } = gpu;
-    const { blit, star } = resources;
-    const { width, height, dpr, geometry: g } = f;
-    const planet = [g.cx + f.slide, g.cy, g.r];
+    const { blit, star, skyWidth, skyHeight, direct } = resources;
+    const { width, height, dpr, outputWidth, outputHeight } = size;
+    // Eine Größenänderung löscht den Canvas. Bis zum nächsten Bild den alten Inhalt behalten.
+    if (canvas.width !== outputWidth) canvas.width = outputWidth;
+    if (canvas.height !== outputHeight) canvas.height = outputHeight;
+    const planet = [geometry.cx + slide.x, geometry.cy, geometry.r];
+    const intro = calm ? 1 : Math.min(1, Math.max(0, (time - introStart) / 2.8));
+    const age = time - pulse.start;
+    const wave = pulse.strength * Math.max(0, 1 - age / 1.6);
+    const px = (pointer.x - planet[0]) / geometry.r;
+    const py = (pointer.y - geometry.cy) / geometry.r;
     const common = (uniforms) => {
       gl.uniform2f(uniforms.uRes, width, height);
-      gl.uniform2f(uniforms.uShift, f.shift[0], f.shift[1]);
+      gl.uniform2f(uniforms.uShift, shift.x, shift.y);
       gl.uniform3fv(uniforms.uPlanet, planet);
-      gl.uniform1f(uniforms.uTime, f.time);
-      gl.uniform1f(uniforms.uIntro, f.intro);
+      gl.uniform1f(uniforms.uTime, time);
+      gl.uniform1f(uniforms.uIntro, intro);
     };
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(resources.quad);
-    const skyTarget = f.direct ? f.target : { fbo: resources.target, width: resources.skyWidth, height: resources.skyHeight };
-    gl.bindFramebuffer(gl.FRAMEBUFFER, skyTarget.fbo);
-    gl.viewport(0, 0, skyTarget.width, skyTarget.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, direct ? null : resources.target);
+    gl.viewport(0, 0, skyWidth, skyHeight);
     gl.useProgram(sky.handle);
     common(sky.uniforms);
-    gl.uniform2f(sky.uniforms.uBuf, skyTarget.width, skyTarget.height);
-    gl.uniform3fv(sky.uniforms.uTone, f.tone);
-    gl.uniform1f(sky.uniforms.uToneMix, f.toneMix);
+    gl.uniform1i(sky.uniforms.uDirect, direct);
+    gl.uniform1f(sky.uniforms.uGain, mood.dim);
+    gl.uniform2f(sky.uniforms.uBuf, skyWidth, skyHeight);
+    gl.uniform3fv(sky.uniforms.uTone, mood.tone);
+    gl.uniform1f(sky.uniforms.uToneMix, mood.mix);
     // Welten ohne Fäden antworten im Himmel selbst auf Starts, laufende Projekte und den Zeiger.
-    gl.uniform2f(sky.uniforms.uPulse ?? null, f.pulseAge, f.pulse);
-    gl.uniform1f(sky.uniforms.uEnergy ?? null, f.energy);
-    gl.uniform3f(sky.uniforms.uPointer ?? null, (f.pointer[0] - planet[0]) / g.r, (f.pointer[1] - g.cy) / g.r, f.force);
+    gl.uniform2f(sky.uniforms.uPulse ?? null, age, wave);
+    gl.uniform1f(sky.uniforms.uEnergy ?? null, mood.energy);
+    gl.uniform3f(sky.uniforms.uPointer ?? null, px, py, pointer.force);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f.target.fbo);
-    gl.viewport(0, 0, f.target.width, f.target.height);
-    if (!f.direct) {
+    if (!direct) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, outputWidth, outputHeight);
       gl.useProgram(blit.handle);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, resources.texture);
       gl.uniform1i(blit.uniforms.uSky, 0);
-      gl.uniform2f(blit.uniforms.uSize, f.target.width, f.target.height);
-      gl.uniform1f(blit.uniforms.uGain, f.dim);
-      gl.uniform1f(blit.uniforms.uTime, f.grain);
+      gl.uniform2f(blit.uniforms.uSize, outputWidth, outputHeight);
+      gl.uniform1f(blit.uniforms.uGain, mood.dim);
+      gl.uniform1f(blit.uniforms.uTime, time);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
@@ -1351,9 +1404,9 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     if (world.stars) {
       gl.useProgram(star.handle);
       common(star.uniforms);
-      gl.uniform1f(star.uniforms.uUnit, g.unit);
+      gl.uniform1f(star.uniforms.uUnit, geometry.unit);
       gl.uniform1f(star.uniforms.uDpr, dpr);
-      gl.uniform1f(star.uniforms.uGain, f.dim * world.stars.gain);
+      gl.uniform1f(star.uniforms.uGain, mood.dim * world.stars.gain);
       gl.uniform3fv(star.uniforms.uCool, world.stars.cool);
       gl.uniform3fv(star.uniforms.uWarm, world.stars.warm);
       gl.uniform3fv(star.uniforms.uHide, world.stars.hide ?? [0, 0, 0]);
@@ -1362,95 +1415,137 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     }
 
     if (!gpu.count) { gl.bindVertexArray(null); return; }
-    const quality = TIERS[f.tier];
+    const quality = TIERS[calm ? 0 : tier];
     const count = Math.round(gpu.count * quality.strands * (width >= WIDE ? 1 : .6));
     const u = strand.uniforms;
     gl.useProgram(strand.handle);
     common(u);
-    gl.uniform2f(u.uPointer, (f.pointer[0] - planet[0]) / g.r, (f.pointer[1] - g.cy) / g.r);
-    gl.uniform2f(u.uPulse, f.pulseAge * .85 - .1, f.pulse);
-    gl.uniform1f(u.uSpan, (width - planet[0]) / g.r + .3);
+    gl.uniform2f(u.uPointer, px, py);
+    gl.uniform2f(u.uPulse, age * .85 - .1, wave);
+    gl.uniform1f(u.uSpan, (width - planet[0]) / geometry.r + .3);
     gl.uniform1f(u.uDpr, dpr);
-    gl.uniform1f(u.uForce, f.force);
-    gl.uniform1f(u.uEnergy, f.energy);
+    gl.uniform1f(u.uForce, pointer.force);
+    gl.uniform1f(u.uEnergy, mood.energy);
     gl.uniform1f(u.uPoint, 0);
     gl.bindVertexArray(gpu.ribbonArray);
     if (quality.halo) {
       // Weicher Schein: die hellsten Fäden noch einmal, breit und sehr schwach.
       gl.uniform1f(u.uWidth, 11);
-      gl.uniform1f(u.uGain, .024 * f.dim);
+      gl.uniform1f(u.uGain, .024 * mood.dim);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SEGMENTS + 1) * 2, Math.round(count * .16));
     }
     gl.uniform1f(u.uWidth, 1);
-    gl.uniform1f(u.uGain, f.dim);
+    gl.uniform1f(u.uGain, mood.dim);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SEGMENTS + 1) * 2, count);
     // Funken: je mehr Projekte laufen, desto mehr Licht ist unterwegs.
     gl.uniform1f(u.uPoint, 1);
     gl.bindVertexArray(gpu.sparkArray);
-    gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.round(count * (.07 + .11 * f.energy)));
+    gl.drawArraysInstanced(gl.POINTS, 0, 1, Math.round(count * (.07 + .11 * mood.energy)));
     gl.bindVertexArray(null);
   }
 
-  function draw() {
-    const age = time - pulse.start;
-    paint({
-      world: current, width: size.width, height: size.height, dpr: size.dpr, geometry, slide: slide.x, tier,
-      time, intro: calm ? 1 : Math.min(1, Math.max(0, (time - introStart) / 2.8)), grain: calm ? 0 : time,
-      dim: mood.dim, tone: mood.tone, toneMix: mood.mix, energy: mood.energy,
-      shift: [shift.x, shift.y], pointer: [pointer.x, pointer.y], force: pointer.force,
-      pulseAge: age, pulse: pulse.strength * Math.max(0, 1 - age / 1.6),
-      target: { fbo: null, width: canvas.width, height: canvas.height }
-    });
+  // GPU-Zeit nur asynchron auslesen. Ohne Timer-Erweiterung zählen wir stattdessen
+  // verspätete Bilder. Ein einzelner Aussetzer (z. B. beim Kompilieren) zählt kaum.
+  function timedDraw(now, elapsed, pace) {
+    if (tier === TIERS.length - 1 || place !== "orbit") { draw(); return; }
+    const { timer, query } = resources;
+    if (query && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+      if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) {
+        const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+        heavy = ms > BUDGET ? heavy + 1 : 0;
+      }
+      gl.deleteQuery(query);
+      resources.query = null;
+    }
+    if (!timer) late = elapsed > Math.max(PACE.calm, pace) + 13 ? late + 1 : Math.max(0, late - 1);
+    if (heavy >= 3 || late >= 8) {
+      tier += 1;
+      heavy = late = 0;
+      sizeSky();
+    }
+    if (!timer || resources.query || now - probed < 2500 || tier === TIERS.length - 1) { draw(); return; }
+    probed = now;
+    resources.query = gl.createQuery();
+    if (resources.query) gl.beginQuery(timer.TIME_ELAPSED_EXT, resources.query);
+    draw();
+    if (resources.query) gl.endQuery(timer.TIME_ELAPSED_EXT);
+  }
+
+  function rest() {
+    clearTimeout(delay);
+    cancelAnimationFrame(frame);
+    frame = delay = 0;
+    canvas.classList.add("resting");
   }
 
   function tick(now) {
     frame = 0;
-    // Ruhe: kein weiteres Bild, bis wake() die Schleife wieder anstößt.
-    if (now > awakeUntil) return;
-    frame = requestAnimationFrame(tick);
+    if (now >= awakeUntil || document.hidden) {
+      rest();
+      // Bei frühem Fokusverlust kein halb eingeblendetes Motiv zurücklassen.
+      if (time - introStart < 2.8 || time - pulse.start < 1.6 || Math.abs(slide.target - slide.x) >= 1) {
+        introStart = pulse.start = -100;
+        still();
+      }
+      return;
+    }
     const moving = Math.abs(slide.target - slide.x) >= 1;
-    const eventful = moving || time - introStart < 3.2 || time - pulse.start < 1.8;
-    const pace = eventful || now < livelyUntil ? PACE.lively : place === "orbit" ? PACE.calm : PACE.resting;
-    if (now - drawn < pace - 4) return;
-    const dt = Math.min(.1, (now - last) / 1000 || 0);
-    last = drawn = now;
+    const eventful = moving || time - pulse.start < 1.8 || now < livelyUntil;
+    const pace = eventful && !tier ? PACE.lively
+      : eventful || time - introStart < 2.8 || now < calmUntil ? PACE.calm : PACE.resting;
+    const elapsed = last ? now - last : pace;
+    if (elapsed < pace - 2) { frame = requestAnimationFrame(tick); return; }
+    last = now;
+    const dt = Math.min(.1, elapsed / 1000);
     time += dt;
     follow(dt);
-    // Alle paar Sekunden wird ein Bild ausgemessen: readPixels wartet, bis die Grafikkarte fertig ist. Das misst, was
-    // ein Bild wirklich kostet, unabhängig vom Takt. Die ersten Sekunden (Seite lädt, Shader entstehen) zählen nicht.
-    if (now - started < 4000 || now - probed < 2500) { draw(); return; }
-    probed = now;
-    const before = performance.now();
-    draw();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probe);
-    heavy = performance.now() - before > BUDGET ? heavy + 1 : 0;
-    if (heavy >= 3 && tier < TIERS.length - 1) { tier += 1; heavy = 0; sizeSky(); }
+    timedDraw(now, elapsed, pace);
+    // Auf schnellen Displays nicht für jeden Bildschirmtakt JavaScript aufwecken.
+    const wait = pace - 14 - (performance.now() - now);
+    if (wait > 4) {
+      delay = setTimeout(() => { delay = 0; frame = requestAnimationFrame(tick); }, wait);
+    } else frame = requestAnimationFrame(tick);
   }
 
   function still() {
-    if (!resources) return;
-    follow(1);
+    if (!resources?.worlds[current] || !running || document.hidden) return;
+    // Alle Zielwerte direkt übernehmen, ohne weitere Bilder zum Nachführen.
+    follow(Infinity);
     draw();
   }
 
-  function run() {
-    if (!resources || !running || calm || frame || document.hidden) return;
-    last = started = performance.now();
+  function wake(span) {
+    if (!resources?.worlds[current] || !running || document.hidden || calm) return;
+    const now = performance.now();
+    const focused = document.hasFocus();
+    const duration = place === "orbit" ? span : AWAKE.event;
+    awakeUntil = Math.max(awakeUntil, now + (focused ? duration : AWAKE.blurred));
+    if (place === "orbit" && focused) calmUntil = now + AWAKE.calm;
+    if (frame || delay) return;
+    last = late = 0;
+    canvas.classList.remove("resting");
     frame = requestAnimationFrame(tick);
   }
 
-  // Hält den Himmel für span Millisekunden wach und weckt ihn, falls er ruht. lively: so lange flüssig zeichnen.
-  function wake(span, lively = 0) {
-    const now = performance.now();
-    awakeUntil = Math.max(awakeUntil, now + span);
-    livelyUntil = Math.max(livelyUntil, now + lively);
-    run();
+  function refresh(span = AWAKE.event) {
+    if (calm) still();
+    else wake(span);
   }
 
-  // Eingaben irgendwo auf der Seite halten den Himmel wach; ohne Fokus nur kurz.
-  const stir = () => wake(document.hasFocus() ? AWAKE.input : AWAKE.blurred);
-  for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "focus"]) addEventListener(type, stir, { passive: true, capture: true });
-  addEventListener("blur", () => { awakeUntil = Math.min(awakeUntil, performance.now() + AWAKE.blurred); });
+  // Bei ausgeblendetem Tab merken wir uns nur die Auswahl. Erst wenn der Tab
+  // sichtbar wird, brauchen wir das WebGL-Programm für diese Welt.
+  function prepare() {
+    if (!resources || !running || document.hidden) return;
+    try {
+      gpuWorld(current);
+      resize();
+      document.documentElement.classList.remove("no-gl");
+    } catch (error) {
+      console.warn("Startrampe: Hintergrund nicht verfügbar.", error);
+      rest();
+      document.documentElement.classList.add("no-gl");
+    }
+  }
 
   try {
     resources = build();
@@ -1459,133 +1554,116 @@ export function createScene(canvas, { calm = false, world = "orbit" } = {}) {
     console.warn("Startrampe: WebGL-Szene nicht verfügbar.", error);
     return null;
   }
-  canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); cancelAnimationFrame(frame); frame = 0; resources = null; });
+
+  const stir = () => {
+    if (!calm && place === "orbit" && document.hasFocus()) wake(AWAKE.input);
+  };
+  for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "focus"]) addEventListener(type, stir, { passive: true });
+  addEventListener("blur", () => { awakeUntil = Math.min(awakeUntil, performance.now() + AWAKE.blurred); });
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    rest();
+    resources = null;
+    document.documentElement.classList.add("no-gl");
+  });
   canvas.addEventListener("webglcontextrestored", () => {
-    try { resources = build(); resize(); if (calm) still(); else run(); }
-    catch { resources = null; }
+    try {
+      resources = build();
+      prepare();
+      refresh();
+    } catch { resources = null; }
   });
 
   return {
-    // intro: Licht geht auf, Fäden wachsen aus dem Planeten.
     start({ intro = false } = {}) {
-      if (!resources) return;
-      resize();
-      if (intro) { introStart = time; pulse.start = -100; }
+      if (running && calm) return;
       running = true;
-      if (calm) { still(); return; }
-      wake(document.hasFocus() ? AWAKE.input : AWAKE.event);
+      prepare();
+      if (calm) { rest(); still(); return; }
+      if (intro) { introStart = time; pulse.start = -100; }
+      wake(AWAKE.input);
     },
-    // Wechselt die Welt: der Himmel blendet kurz aus, dann geht in der neuen Welt das Licht auf.
     world(name) {
-      if (!Object.hasOwn(WORLDS, name) || name === current) return;
+      // A → B → A kann schneller sein als das Ausblenden von A.
       clearTimeout(switching);
-      const enter = () => {
-        switching = 0;
+      if (name === current || !Object.hasOwn(WORLDS, name)) {
         canvas.classList.remove("switching");
-        if (!resources) { current = name; return; }
-        try { gpuWorld(name); current = name; sizeSky(); }
-        catch (error) { console.warn(`Startrampe: Welt „${name}“ nicht verfügbar.`, error); }
-        if (calm || !running) { still(); return; }
-        introStart = time;
-        wake(AWAKE.event);
+        return;
+      }
+      const enter = () => {
+        canvas.classList.remove("switching");
+        current = name;
+        tier = heavy = late = 0;
+        if (resources?.query) {
+          gl.deleteQuery(resources.query);
+          resources.query = null;
+        }
+        prepare();
+        if (!calm && running && !document.hidden) introStart = time;
+        refresh();
       };
       if (calm || !running || document.hidden) { enter(); return; }
       canvas.classList.add("switching");
       switching = setTimeout(enter, 220);
     },
-    // Ein Standbild einer Welt für die Auswahl, mit denselben Shadern: gerechnet wie ein breites Fenster
-    // (1440 CSS-Pixel), nur mit entsprechend kleinerem Pixelverhältnis. Ohne Zeiger, ohne Abdunkeln.
-    preview(name, width, height) {
-      if (!resources || !Object.hasOwn(WORLDS, name)) return null;
-      const w = Math.max(1, Math.round(width * Math.min(2, devicePixelRatio || 1)));
-      const h = Math.max(1, Math.round(height * Math.min(2, devicePixelRatio || 1)));
-      const virtual = { width: 1440, height: 1440 * h / w };
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      const pixels = new Uint8ClampedArray(w * h * 4);
-      try {
-        paint({
-          world: name, ...virtual, dpr: w / virtual.width, geometry: planetGeometry(virtual.width, virtual.height), slide: 0, tier: 0,
-          time: 52, intro: 1, grain: 0, dim: 1, tone: mood.tone, toneMix: 0, energy: .35,
-          shift: [0, 0], pointer: [0, 0], force: 0, pulseAge: 100, pulse: 0,
-          target: { fbo, width: w, height: h }, direct: true
-        });
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      } finally {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.deleteFramebuffer(fbo);
-        gl.deleteTexture(texture);
-      }
-      const image = new ImageData(w, h);
-      const row = w * 4;
-      for (let y = 0; y < h; y += 1) image.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
-      const out = document.createElement("canvas");
-      out.width = w;
-      out.height = h;
-      out.getContext("2d").putImageData(image, 0, 0);
-      return out;
-    },
     stop() {
       running = false;
-      cancelAnimationFrame(frame);
-      frame = 0;
+      rest();
     },
     resize() {
+      if (!running || document.hidden) return;
       resize();
-      if (calm) still();
-      else wake(AWAKE.event);
+      refresh();
     },
     setCalm(value) {
+      if (calm === value) return;
       calm = value;
-      if (calm) { cancelAnimationFrame(frame); frame = 0; still(); }
+      if (running && !document.hidden) sizeSky();
+      if (calm) {
+        rest();
+        canvas.classList.remove("arriving");
+        introStart = pulse.start = -100;
+        pointer.target = shift.tx = shift.ty = 0;
+        still();
+      } else wake(AWAKE.input);
     },
     pointer(x, y) {
-      if (!size.width) return;
+      if (calm || !size.width || place !== "orbit") return;
       pointer.tx = x;
       pointer.ty = y;
       pointer.target = 1;
       shift.tx = (x / size.width - .5) * -18;
       shift.ty = (y / size.height - .5) * -12;
-      if (place === "orbit") livelyUntil = performance.now() + 1200;
+      livelyUntil = performance.now() + 400;
     },
     pointerLeft() { pointer.target = 0; },
-    // Eine Lichtwelle läuft vom Planeten die Fäden entlang.
     pulse(strength = 1) {
+      if (calm) return;
       pulse.start = time;
       pulse.strength = strength;
       wake(AWAKE.event);
     },
-    // Menü offen: Himmel tritt zurück, das Randlicht nimmt die Farbe der Gruppe an.
     focus(tone) {
       const color = tone ? hexColor(tone) : null;
       focused = tone !== undefined && tone !== null;
       mood.dimTarget = restDim();
       mood.mixTarget = color ? 1 : 0;
       if (color) mood.toneTarget = color;
-      if (calm) still();
-      else wake(AWAKE.event);
+      refresh();
     },
     energy(value) {
       const target = Math.min(1, Math.max(0, value));
       if (target === mood.energyTarget) return;
       mood.energyTarget = target;
-      if (calm) still();
-      else wake(AWAKE.event);
+      refresh();
     },
-    // Wechselt den Ort; der Planet gleitet an seinen neuen Platz.
     place(name) {
       if (name === place) return;
       place = name;
-      slide.target = placeShift();
-      mood.dimTarget = restDim();
       pointer.target = 0;
-      sizeSky();
-      if (calm) { slide.x = slide.target; mood.dim = mood.dimTarget; still(); }
-      else wake(AWAKE.event);
+      calmUntil = livelyUntil = awakeUntil = 0;
+      if (running && !document.hidden) resize();
+      refresh(AWAKE.input);
     }
   };
 }

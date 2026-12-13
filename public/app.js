@@ -1,4 +1,6 @@
 import { createGitWorkspace } from "./git-workspace.js";
+import { afterSnapshot, createLogViewer } from "./log-viewer.js";
+import { highlight, projectKeywords, rankProjects, searchWords } from "./search.js";
 import { createPalette } from "./palette.js";
 import { createLauncher, categoryTones } from "./launcher.js";
 import { planetGeometry } from "./launcher-scene.js";
@@ -17,7 +19,6 @@ const state = {
   category: localStorage.getItem("devhub_category") || null,
   query: "",
   gitQuery: "",
-  gitFilter: localStorage.getItem("devhub_git_filter") || "all",
   activeGitProjectId: localStorage.getItem("devhub_git_project") || null,
   sort: localStorage.getItem("devhub_sort") || "smart",
   // Projekte stehen auf Bahnen um den Planeten, solange nicht die Liste gewählt ist.
@@ -27,10 +28,8 @@ const state = {
   recent: Array.isArray(storedRecent) ? storedRecent : [],
   selectedProjectId: localStorage.getItem("devhub_selected_project") || null,
   panelOpen: false,
-  panelDismissed: false,
   logTails: new Map(),
   stackPending: null,
-  activeLogId: null,
   github: null,
   githubLoading: false
 };
@@ -51,8 +50,6 @@ const elements = {
   resetFilters: document.querySelector("#reset-filters"), panel: document.querySelector("#project-panel"), remote: document.querySelector("#remote-repos"),
   svc: document.querySelector("#svc"), svcPill: document.querySelector("#svc-pill"), svcName: document.querySelector("#svc-name"), svcState: document.querySelector("#svc-state"),
   svcPanel: document.querySelector("#svc-panel"), attention: document.querySelector("#attention"),
-  logDialog: document.querySelector("#log-dialog"), logTitle: document.querySelector("#log-title"), logCommand: document.querySelector("#log-command"),
-  logOutput: document.querySelector("#log-output"), logState: document.querySelector("#log-state"), restartLog: document.querySelector("#restart-log"),
   toastRegion: document.querySelector("#toast-region")
 };
 
@@ -214,8 +211,17 @@ function browserUrl(project) {
 }
 
 function markRecent(projectId) {
+  if (state.recent[0] === projectId) return;
   state.recent = [projectId, ...state.recent.filter((id) => id !== projectId)].slice(0, 16);
   localStorage.setItem("devhub_recent", JSON.stringify(state.recent));
+  renderRecentCount();
+}
+
+function renderRecentCount() {
+  const recent = state.projects.filter((project) => state.recent.includes(project.id)).length;
+  elements.recentCount.textContent = recent;
+  document.querySelector('[data-quick-filter="recent"] b').textContent = recent;
+  document.querySelector("#view-recent").hidden = !recent && state.filter !== "recent";
 }
 
 function categoryLabel(categoryPath) {
@@ -229,27 +235,21 @@ function setCategoryFilter(categoryPath) {
   render(false);
 }
 
-function getVisibleProjects() {
-  const query = state.query.trim().toLocaleLowerCase("de");
-  let projects = state.projects.filter((project) => {
-    if (state.filter === "favorites" && !state.favorites.has(project.id)) return false;
-    if (state.filter === "recent" && !state.recent.includes(project.id)) return false;
-    if (state.filter === "running" && !projectIsRunning(project)) return false;
-    if (state.filter === "attention" && projectAttentionReasons(project).length === 0) return false;
-    if (state.category && project.categoryPath !== state.category) return false;
-    if (state.technology && !project.technologies.includes(state.technology)) return false;
-    if (!query) return true;
-    return [project.name, project.description, project.relativePath, project.category, project.git?.branch, ...project.technologies,
-      ...project.launchers.flatMap((launcher) => [launcher.name, launcher.command, launcher.relativeCwd])]
-      .join(" ").toLocaleLowerCase("de").includes(query);
-  });
-  projects.sort((a, b) => {
+function getVisibleProjects(words) {
+  const projects = state.projects.filter((project) =>
+    (!placeFilters[state.filter] || placeFilters[state.filter](project))
+    && (!state.category || project.categoryPath === state.category)
+    && (!state.technology || project.technologies.includes(state.technology))
+  );
+  // Bei „Empfohlen“ hat die Relevanz Vorrang. Die anderen Sortierungen bleiben
+  // auch während der Suche ausdrücklich alphabetisch oder chronologisch.
+  if (state.sort === "smart") return rankProjects(projects.sort(smartOrder), words);
+  return rankProjects(projects, words).sort((a, b) => {
     if (state.sort === "name") return a.name.localeCompare(b.name, "de");
     if (state.sort === "modified") return new Date(b.modifiedAt) - new Date(a.modifiedAt);
     if (state.sort === "opened") return recentIndex(a) - recentIndex(b) || a.name.localeCompare(b.name, "de");
     return smartOrder(a, b);
   });
-  return projects;
 }
 
 function recentIndex(project) {
@@ -396,20 +396,23 @@ function projectBits(project) {
 // Die Liste setzt alle Projekte auf eine einzige Bahn: jede Zeile beginnt dort, wo die Bahn auf ihrer Höhe verläuft
 // (layoutList). Das gewählte Projekt klappt in der Zeile auf und zeigt seine Aktionen; die Station öffnet der Knopf
 // darin oder ein Doppelklick.
-function projectRow(project) {
+function projectRow(project, words) {
   const bits = projectBits(project);
   const focus = project.id === state.listFocus;
   const naming = launcher.naming(project);
   const tool = (name, label) => state.capabilities?.[name]?.available ? `<button type="button" class="wb-btn" data-project-action="${name}" data-project-id="${project.id}">${label}</button>` : "";
+  const favorite = state.favorites.has(project.id);
+  const favoriteLabel = favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
   const actions = focus ? `<span class="wb-row-act">${bits.action}
       <button type="button" class="wb-btn" data-open-details="${project.id}">Station</button>${tool("editor", "Editor")}${tool("terminal", "Terminal")}
       ${project.git ? `<button type="button" class="wb-btn" data-open-git-workspace="${project.id}">Git</button>` : ""}
-      ${bits.action.includes('data-project-action="folder"') ? "" : `<button type="button" class="wb-btn ghost" data-project-action="folder" data-project-id="${project.id}">Ordner</button>`}</span>` : "";
+      ${bits.action.includes('data-project-action="folder"') ? "" : `<button type="button" class="wb-btn ghost" data-project-action="folder" data-project-id="${project.id}">Ordner</button>`}
+      <button type="button" class="wb-btn icon wb-star" data-favorite="${project.id}" aria-pressed="${favorite}" title="${favoriteLabel}" aria-label="${favoriteLabel}">${favoriteIcon(favorite)}</button></span>` : "";
   // Das gewählte Projekt hängt mit einem Knoten an der Bahn, wie ein Repository an der Leine.
   const node = focus ? '<i class="wb-row-node" aria-hidden="true"></i>' : "";
   return `<article class="wb-row ${focus ? "focus" : ""} ${bits.status}" data-project="${project.id}" tabindex="0" role="button" aria-pressed="${focus}" aria-label="${escapeHtml(project.name)}" title="${bits.statusTitle}">
     ${launcher.icon(project, focus ? " big" : "")}
-    <span class="wb-row-name"><strong>${escapeHtml(naming.title)}${bits.favorite}</strong><small>${escapeHtml(naming.sub || project.relativePath)}</small></span>
+    <span class="wb-row-name"><strong>${highlight(naming.title, words, escapeHtml)}${bits.favorite}</strong><small>${highlight(naming.sub || project.relativePath, words, escapeHtml)}</small></span>
     <span class="wb-git-cell">${bits.gitHtml}${focus ? bits.commit : ""}</span>
     <span class="wb-row-live">${bits.domain}${bits.live}</span>${bits.when}${actions}${node}
   </article>`;
@@ -426,13 +429,15 @@ function listMark(project) {
   return String(date.getFullYear());
 }
 
+const LOG_TAIL = 6;
 function rememberLogLine(launcherId, entry) {
   const tail = state.logTails.get(launcherId) || [];
   tail.push(entry);
   if (tail.length > LOG_TAIL) tail.splice(0, tail.length - LOG_TAIL);
   state.logTails.set(launcherId, tail);
+  if (!state.panelOpen && !launcher.menuProjectId) return;
   const project = findLauncher(launcherId)?.project;
-  if (project && project.id === state.selectedProjectId) schedulePanelRender();
+  if (state.panelOpen && project?.id === state.selectedProjectId) schedulePanelRender();
   if (project) notifyLauncherMenu(project.id);
 }
 
@@ -447,13 +452,16 @@ async function loadMissingLogTails(projectId = state.selectedProjectId) {
   const project = state.projects.find((item) => item.id === projectId);
   if (!project) return;
   for (const launcher of [...project.launchers, ...(project.installers || []), ...(project.tasks || [])].filter((item) => item.runtime.status !== "stopped" && !state.logTails.has(item.id))) {
-    state.logTails.set(launcher.id, []);
+    const live = [];
+    state.logTails.set(launcher.id, live);
     try {
       const data = await api(`/api/launchers/${launcher.id}/logs`);
-      state.logTails.set(launcher.id, data.logs.slice(-LOG_TAIL));
-      schedulePanelRender();
+      // Während die Vorschau lädt, können bereits neue Zeilen eintreffen.
+      const additional = live.filter(afterSnapshot(data.logs));
+      state.logTails.set(launcher.id, data.logs.concat(additional).slice(-LOG_TAIL));
+      if (state.panelOpen && state.selectedProjectId === project.id) schedulePanelRender();
       notifyLauncherMenu(project.id);
-    } catch { /* der nächste Live-Eintrag füllt die Vorschau */ }
+    } catch { if (!live.length) state.logTails.delete(launcher.id); }
   }
 }
 
@@ -660,42 +668,43 @@ function projectPanelHtml(project) {
 // Die Projekt-Station: ein eigener Ort über der Übersicht, mit allem, was ein Projekt zeigt und kann.
 function renderPanel() {
   const project = state.projects.find((item) => item.id === state.selectedProjectId);
-  const show = state.panelOpen && Boolean(project);
-  elements.panel.hidden = !show;
-  document.body.classList.toggle("station-open", show);
-  if (!show) {
-    elements.grid.querySelectorAll("[data-project].selected").forEach((row) => { row.classList.remove("selected"); row.setAttribute("aria-pressed", "false"); });
-    return;
-  }
+  if (!project) state.panelOpen = false;
+  const opening = elements.panel.hidden || elements.panel.dataset.projectId !== project?.id;
+  elements.panel.hidden = !state.panelOpen;
+  document.body.classList.toggle("station-open", state.panelOpen);
+  if (!state.panelOpen) return;
+  elements.panel.dataset.projectId = project.id;
   const html = projectPanelHtml(project);
-  if (elements.panel.__devhubHtml !== html) {
-    const scroll = elements.panel.scrollTop;
+  if (opening || elements.panel.__devhubHtml !== html) {
+    const scroll = opening ? 0 : elements.panel.scrollTop;
     // Auf- und zugeklappte Bereiche bleiben beim Neuzeichnen so, wie der Nutzer sie verlassen hat.
-    const expanded = new Map([...elements.panel.querySelectorAll("details[data-key]")].map((details) => [details.dataset.key, details.open]));
+    const expanded = new Map((opening ? [] : [...elements.panel.querySelectorAll("details[data-key]")]).map((details) => [details.dataset.key, details.open]));
+    const focus = !opening && elements.panel.contains(document.activeElement) ? document.activeElement : null;
     elements.panel.__devhubHtml = html;
     elements.panel.innerHTML = html;
     elements.panel.querySelectorAll("details[data-key]:not([data-force-open])").forEach((details) => {
       if (expanded.has(details.dataset.key)) details.open = expanded.get(details.dataset.key);
     });
+    if (focus) {
+      // Bei neuer Ausgabe darf die Tastatur nicht aus der Station herausfallen.
+      const replacement = [...elements.panel.querySelectorAll("button, a, summary")].find((node) =>
+        node.isEqualNode(focus) && node.closest("details")?.dataset.key === focus.closest("details")?.dataset.key);
+      (replacement || elements.panel.querySelector("[data-close-panel]"))?.focus({ preventScroll: true });
+    }
     elements.panel.scrollTop = scroll;
   }
-  elements.grid.querySelectorAll("[data-project]").forEach((row) => {
-    const selected = row.dataset.project === project.id;
-    row.classList.toggle("selected", selected);
-    row.setAttribute("aria-pressed", String(selected));
-  });
 }
 
 function renderRemote() {
   const github = state.github;
   const missing = github?.available && state.page === "projects" && !state.query && state.filter === "all"
-    ? github.repositories.filter((repo) => !gitWorkspace.isInWorkspace(repo)).sort((a, b) => new Date(b.pushedAt || 0) - new Date(a.pushedAt || 0))
+    ? gitWorkspace.missingRepositories(github.repositories).sort((a, b) => new Date(b.pushedAt || 0) - new Date(a.pushedAt || 0))
     : [];
   elements.remote.hidden = !missing.length;
   if (!missing.length) return;
   const shown = missing.slice(0, 8);
   const html = `<header><strong>Auf GitHub, nicht im Workspace</strong><span>${missing.length} ${missing.length === 1 ? "Repository" : "Repositories"} von ${escapeHtml(github.account || "GitHub")}</span></header>
-    <div class="wb-remote-list">${shown.map((repo) => `<span class="wb-remote-repo" title="${escapeHtml(repo.description || repo.nameWithOwner)}"><i class="fa-solid ${repo.isPrivate ? "fa-lock" : "fa-book"}" aria-hidden="true"></i><span>${escapeHtml(repo.name)}</span><button type="button" data-clone-repo="${escapeHtml(repo.nameWithOwner)}" data-clone-name="${escapeHtml(repo.name)}">Klonen</button></span>`).join("")}${missing.length > shown.length ? `<button type="button" class="wb-remote-more" data-palette-query="klonen ">${missing.length - shown.length} weitere</button>` : ""}</div>`;
+    <div class="wb-remote-list">${shown.map((repo) => `<span class="wb-remote-repo" title="${escapeHtml(repo.description || repo.nameWithOwner)}"><i class="fa-solid ${repo.isPrivate ? "fa-lock" : "fa-book"}" aria-hidden="true"></i><span>${escapeHtml(repo.name)}</span><button type="button" data-clone-repo="${escapeHtml(repo.nameWithOwner)}" data-clone-name="${escapeHtml(repo.name)}">Klonen</button></span>`).join("")}${missing.length > shown.length ? `<button type="button" class="wb-remote-more" data-github-more>${missing.length - shown.length} weitere</button>` : ""}</div>`;
   if (elements.remote.__devhubHtml !== html) { elements.remote.__devhubHtml = html; elements.remote.innerHTML = html; }
 }
 
@@ -706,6 +715,8 @@ function renderGitPage() {
 // Namen der Filter, wie sie am Reiter „Projekte“ stehen; „alle“ hat keinen.
 const FILTER_NAMES = { attention: "Aufmerksamkeit", running: "Läuft", favorites: "Favoriten", recent: "Zuletzt geöffnet" };
 
+const smallHeader = matchMedia("(max-width: 540px)");
+smallHeader.addEventListener("change", renderWorkspaceNavigation);
 function renderWorkspaceNavigation() {
   const gitActive = state.page === "git";
   document.body.classList.toggle("git-page-active", gitActive);
@@ -724,7 +735,7 @@ function renderWorkspaceNavigation() {
   document.querySelector("#place-filter").textContent = gitActive ? "" : FILTER_NAMES[state.filter] || "";
   const searchLabel = gitActive ? "Repositories durchsuchen" : "Projekte durchsuchen";
   document.querySelector("#workspace-search-label").textContent = searchLabel;
-  elements.search.placeholder = `${searchLabel} …`;
+  elements.search.placeholder = gitActive && smallHeader.matches ? "Suche" : `${searchLabel} …`;
   document.querySelector("#workspace-primary-action").hidden = !gitActive;
 }
 
@@ -734,10 +745,7 @@ function loadActiveGitSurface(force = false) {
 
 function setWorkspacePage(page, projectId = null) {
   const nextPage = page === "git" ? "git" : "projects";
-  if (projectId) {
-    state.activeGitProjectId = projectId;
-    localStorage.setItem("devhub_git_project", projectId);
-  }
+  if (projectId) gitWorkspace.selectRepository(projectId);
   state.page = nextPage;
   state.panelOpen = false;
   elements.search.value = nextPage === "git" ? state.gitQuery : state.query;
@@ -751,47 +759,48 @@ function openGitWorkspace(projectId) {
   setWorkspacePage("git", projectId);
 }
 
-// Wählt ein Projekt für den Detailbereich. Auf schmalen Bildschirmen öffnet sich der Bereich als Ebene über der Liste.
-function openProjectDetails(projectId, { focusRow = false } = {}) {
-  const project = state.projects.find((item) => item.id === projectId);
-  if (!project) return;
+// Die Station liegt über der aktuellen Seite. Beim Schließen bleiben Suchtext,
+// Git-Auswahl und Scrollposition so erhalten, wie sie beim Öffnen waren.
+function openProjectDetails(projectId) {
+  if (!state.projects.some((project) => project.id === projectId)) return;
   state.selectedProjectId = projectId;
   state.panelOpen = true;
-  state.panelDismissed = false;
   localStorage.setItem("devhub_selected_project", projectId);
-  if (state.page !== "projects") setWorkspacePage("projects");
-  else render();
-  const row = elements.grid.querySelector(`[data-project="${CSS.escape(projectId)}"]`);
-  row?.scrollIntoView({ block: "nearest" });
-  if (focusRow) row?.focus({ preventScroll: true });
+  render(false);
+  elements.panel.querySelector("[data-close-panel]")?.focus({ preventScroll: true });
   loadMissingLogTails();
 }
 
 function closeProjectPanel() {
-  const id = state.selectedProjectId;
+  const id = CSS.escape(state.selectedProjectId || "");
   state.panelOpen = false;
-  state.panelDismissed = true;
-  render();
-  // Der Fokus kehrt zum Projekt zurück, von dem aus die Station geöffnet wurde.
-  (document.querySelector(`#launcher:not([hidden]) [data-launch="${CSS.escape(id || "")}"]`) || elements.grid.querySelector(`[data-project="${CSS.escape(id || "")}"]`))?.focus({ preventScroll: true });
+  render(false);
+  const target = state.page === "git" ? document.querySelector("#palette-open")
+    : launcher.isOpen ? document.querySelector(`#launcher [data-launch="${id}"]`) || document.querySelector("#launcher-input")
+    : elements.grid.querySelector(`[data-project="${id}"]`) || elements.search;
+  target?.focus({ preventScroll: true });
 }
 
 function renderStats() {
   const count = (filter) => state.projects.filter(filter).length;
   const running = count(projectIsRunning);
-  const attention = count((project) => projectAttentionReasons(project).length > 0);
+  const attention = count((project) => projectAttentionReasons(project).length > 0) + Number(stackNeedsAttention());
   const favorites = count((project) => state.favorites.has(project.id));
-  const recent = count((project) => state.recent.includes(project.id));
+  renderRecentCount();
   elements.allCount.textContent = state.projects.length;
   elements.gitRepositoryCount.textContent = count((project) => project.git);
   elements.runningFilterCount.textContent = running;
   elements.attentionCount.textContent = attention;
   elements.favoriteCount.textContent = favorites || "";
-  elements.recentCount.textContent = recent;
+  const counts = { running, favorites };
+  for (const button of document.querySelectorAll("[data-quick-filter]")) {
+    const key = button.dataset.quickFilter;
+    button.setAttribute("aria-pressed", String(key === state.filter));
+    if (key in counts) button.querySelector("b").textContent = counts[key];
+  }
   // Ansichten ohne Inhalt verschwinden, die aktive Ansicht bleibt sichtbar.
   document.querySelector("#view-running").hidden = !running && state.filter !== "running";
   document.querySelector("#view-attention").hidden = !attention && state.filter !== "attention";
-  document.querySelector("#view-recent").hidden = !recent && state.filter !== "recent";
 }
 
 function renderFilterSelects() {
@@ -823,6 +832,10 @@ function hostList(urls) {
 }
 
 // Projekte, deren Adresse der lokale Webserver ausliefert. Ist er aus, sind genau diese nicht erreichbar.
+function stackNeedsAttention() {
+  return Boolean(state.stack?.installed && !webOnline() && state.projects.some((project) => project.defaultUrl));
+}
+
 function stackDependentProjects() {
   return state.projects.filter((project) => project.defaultUrl);
 }
@@ -887,7 +900,7 @@ function renderAttention() {
   const stack = state.stack;
   const items = [];
   const dependent = stackDependentProjects();
-  if (stack?.installed && !webOnline() && dependent.length && state.page === "projects") {
+  if (stackNeedsAttention() && state.page === "projects") {
     const start = stackAction("start");
     items.push(`<div class="wb-attention-item warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p><b>${escapeHtml(stack.webServerName || "Der Webserver")} ist aus.</b> Deshalb ${dependent.length === 1 ? "ist" : "sind"} ${escapeHtml(hostList(dependent.map((project) => project.defaultUrl)))} gerade nicht erreichbar.</p>${start ? `<button type="button" class="wb-btn primary" data-stack-action="start" ${state.stackPending ? "disabled" : ""}>${state.stackPending === "start" ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>' : ""}Dienste starten</button>` : ""}</div>`);
   }
@@ -910,7 +923,7 @@ function setServicePanel(open) {
 const cardTemplate = document.createElement("template");
 
 // Projekte ohne Kategorieordner liegen direkt im Workspace und bekommen eine eigene Sammelgruppe am Ende.
-const UNCATEGORIZED_GROUP = " root";
+const UNCATEGORIZED_GROUP = "\u0000root";
 
 function projectGroups(projects) {
   const groups = new Map();
@@ -933,7 +946,7 @@ function groupHeading(group, tone) {
   </div>`;
 }
 
-function gridEntries(projects) {
+function gridEntries(projects, words) {
   const entries = [];
   if (state.group !== "category") {
     const marks = state.sort === "modified";
@@ -942,25 +955,25 @@ function gridEntries(projects) {
       const mark = marks ? listMark(project) : null;
       if (mark && mark !== last) entries.push({ key: `mark:${mark}`, html: `<div class="list-mark"><i></i><span>${escapeHtml(mark)}</span></div>` });
       last = mark;
-      entries.push({ key: `project:${project.id}`, html: projectRow(project) });
+      entries.push({ key: `project:${project.id}`, html: projectRow(project, words) });
     }
     return entries;
   }
   projectGroups(projects).forEach((group, index) => {
     entries.push({ key: `group:${group.key}`, html: groupHeading(group, categoryTones[index % categoryTones.length]) });
-    for (const project of group.items) entries.push({ key: `project:${project.id}`, html: projectRow(project) });
+    for (const project of group.items) entries.push({ key: `project:${project.id}`, html: projectRow(project, words) });
   });
   return entries;
 }
 
-function syncProjectGrid(projects) {
+function syncProjectGrid(projects, words) {
   const grid = elements.grid;
   const existing = new Map();
   for (const child of grid.children) {
     if (child.dataset.gridKey) existing.set(child.dataset.gridKey, child);
   }
   const desired = [];
-  for (const { key, html } of gridEntries(projects)) {
+  for (const { key, html } of gridEntries(projects, words)) {
     const current = existing.get(key);
     existing.delete(key);
     if (current && current.__devhubHtml === html) {
@@ -1040,8 +1053,35 @@ function focusListRow(projectId) {
   queueListLayout();
 }
 
+// Nur die sichtbare Liste aufbauen. Der Startbildschirm und die Git-Zentrale
+// brauchen bei Live-Aktualisierungen keine zweite Kopie aller Projektzeilen.
+function renderProjectList() {
+  const words = searchWords(state.query);
+  const projects = getVisibleProjects(words);
+  const filtered = Boolean(state.query.trim() || state.technology || state.category || state.filter !== "all");
+  elements.resultCount.textContent = projects.length;
+  elements.resultTotal.textContent = state.projects.length;
+  elements.resultCount.closest(".result-label").hidden = !filtered;
+  elements.resetFilters.hidden = !filtered;
+  if (!projects.some((project) => project.id === state.listFocus)) state.listFocus = projects[0]?.id ?? null;
+  document.querySelectorAll("#list-sorts [data-sort]").forEach((button) => { const active = button.dataset.sort === state.sort; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
+  elements.grid.classList.toggle("grouped", state.group === "category");
+  elements.groupToggle.classList.toggle("active", state.group === "category");
+  elements.groupToggle.setAttribute("aria-pressed", String(state.group === "category"));
+  syncProjectGrid(projects, words);
+  elements.grid.hidden = projects.length === 0;
+  elements.empty.hidden = projects.length !== 0;
+  const noWorkspaceProjects = state.projects.length === 0;
+  elements.emptyTitle.textContent = noWorkspaceProjects ? "Keine Projektordner erkannt" : "Keine passenden Projekte";
+  elements.emptyMessage.textContent = noWorkspaceProjects ? "Wähle den Ordner aus, der deine Projekt- oder Kategorieordner enthält, oder prüfe die Leserechte." : "Ändere Suche, Ansicht, Kategorie oder Technologie-Filter.";
+  elements.emptyAction.textContent = noWorkspaceProjects ? "Workspace auswählen" : "Filter zurücksetzen";
+  renderFilterSelects();
+  renderRemote();
+}
+
 function render(preserveFocus = true) {
   const activeElement = document.activeElement;
+  const focusedRow = preserveFocus && elements.grid.contains(activeElement) ? activeElement.closest("[data-project]") : null;
   const focusKey = preserveFocus ? activeElement?.dataset?.focusKey : null;
   const focusSelection = focusKey && typeof activeElement.selectionStart === "number"
     ? [activeElement.selectionStart, activeElement.selectionEnd, activeElement.selectionDirection || "none"]
@@ -1051,32 +1091,15 @@ function render(preserveFocus = true) {
     state.category = null;
     localStorage.removeItem("devhub_category");
   }
-  const projects = getVisibleProjects();
-  const filtered = Boolean(state.query.trim() || state.technology || state.category || state.filter !== "all");
-  elements.resultCount.textContent = projects.length;
-  elements.resultTotal.textContent = state.projects.length;
-  elements.resultCount.closest(".result-label").hidden = !filtered;
-  elements.resetFilters.hidden = !filtered;
+  if (state.technology && !state.projects.some((project) => project.technologies.includes(state.technology))) state.technology = null;
   const list = !state.launcher && state.page === "projects";
-  if (list && !projects.some((project) => project.id === state.listFocus)) state.listFocus = projects[0]?.id ?? null;
   document.body.classList.toggle("list-open", list);
   placeSearch(list);
-  document.querySelectorAll("#list-sorts [data-sort]").forEach((button) => { const active = button.dataset.sort === state.sort; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
-  elements.grid.classList.toggle("grouped", state.group === "category");
-  elements.groupToggle.classList.toggle("active", state.group === "category");
-  elements.groupToggle.setAttribute("aria-pressed", String(state.group === "category"));
-  syncProjectGrid(projects);
-  elements.grid.hidden = projects.length === 0;
-  elements.empty.hidden = projects.length !== 0;
-  const noWorkspaceProjects = state.projects.length === 0;
-  elements.emptyTitle.textContent = noWorkspaceProjects ? "Keine Projektordner erkannt" : "Keine passenden Projekte";
-  elements.emptyMessage.textContent = noWorkspaceProjects ? "Wähle den Ordner aus, der deine Projekt- oder Kategorieordner enthält, oder prüfe die Leserechte." : "Ändere Suche, Ansicht, Kategorie oder Technologie-Filter.";
-  elements.emptyAction.textContent = noWorkspaceProjects ? "Workspace auswählen" : "Filter zurücksetzen";
+  if (list) renderProjectList();
   renderStats();
-  renderFilterSelects();
+  palette.refresh();
   renderServices();
   renderPanel();
-  renderRemote();
   renderGitPage();
   renderWorkspaceNavigation();
   document.querySelectorAll("[data-view]").forEach((button) => { const active = (button.dataset.view === "launcher") === state.launcher; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
@@ -1086,6 +1109,13 @@ function render(preserveFocus = true) {
   launcher.place(state.panelOpen ? "work" : orbit ? "orbit" : list ? "read" : gitWorkspace.place(), state.panelOpen);
   layoutList();
   if (launcher.isOpen) launcher.render();
+  // Live-Updates können die Zeile ersetzen oder verschieben. Dieselbe Aktion bleibt erreichbar.
+  if (list && focusedRow && document.activeElement !== activeElement) {
+    const row = elements.grid.querySelector(`[data-project="${CSS.escape(focusedRow.dataset.project)}"]`);
+    const target = row && focusedRow !== activeElement && [...row.querySelectorAll("a, button:enabled")].find((button) =>
+      button.className === activeElement.className && Object.keys(activeElement.dataset).every((key) => button.dataset[key] === activeElement.dataset[key]));
+    (target || row || elements.search).focus({ preventScroll: true });
+  }
   if (focusKey) {
     const target = document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
     if (target) {
@@ -1122,7 +1152,6 @@ async function bootstrap() {
     elements.sort.value = state.sort;
     render(false);
     loadActiveGitSurface();
-    loadMissingLogTails();
     setTimeout(connectEvents, 1000);
     setTimeout(loadGithubRepositories, 1500);
     // Dienste (Webserver, Datenbank) nur abfragen, solange DevHub sichtbar ist; der Server startet dafür jedes Mal tasklist.
@@ -1187,6 +1216,7 @@ async function saveWorkspace(event) {
     state.projects = data.projects;
     state.activeGitProjectId = null;
     state.selectedProjectId = null;
+    state.panelOpen = false;
     elements.workspaceDialog.close();
     render(false);
     loadActiveGitSurface();
@@ -1232,7 +1262,7 @@ async function runProjectAction(projectId, action) {
   if (!project) return;
   try {
     const data = await api(`/api/projects/${projectId}/${action}`, { method: "POST" });
-    markRecent(projectId); renderStats(); toast(data.message);
+    markRecent(projectId); toast(data.message);
   } catch (error) { toast(error.message, "error"); }
 }
 
@@ -1258,7 +1288,7 @@ function installDependencies(projectId) {
 
 // Läuft eine Aufgabe im geöffneten Projekt, zählt die Laufzeit im Detailbereich auch ohne neue Ausgabe weiter.
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || !state.panelOpen) return;
   const project = state.projects.find((item) => item.id === state.selectedProjectId);
   if (project?.tasks?.some((task) => task.runtime.status === "running")) schedulePanelRender();
 }, 1000);
@@ -1279,7 +1309,7 @@ function updateRuntime(launcherId, runtime) {
     if (run?.outcome === "failed") toast(`${found.launcher.name} für ${found.project.name} ist fehlgeschlagen. Details stehen im Log.`, "error");
   }
   render();
-  if (state.activeLogId === launcherId) updateLogState(runtime);
+  logViewer.update(launcherId, runtime);
 }
 
 function connectEvents() {
@@ -1287,7 +1317,7 @@ function connectEvents() {
   events.addEventListener("runtime", (event) => { const data = JSON.parse(event.data); updateRuntime(data.launcherId, data.runtime); });
   events.addEventListener("log", (event) => {
     const data = JSON.parse(event.data);
-    if (state.activeLogId === data.launcherId) appendLog(data.entry);
+    logViewer.append(data.launcherId, data.entry);
     rememberLogLine(data.launcherId, data.entry);
   });
   events.addEventListener("projects", (event) => {
@@ -1303,45 +1333,13 @@ function connectEvents() {
   events.onerror = () => { elements.scanStatus.textContent = "Live-Verbindung wird wiederhergestellt …"; };
 }
 
-function updateLogState(runtime) {
-  elements.logState.textContent = statusLabels[runtime.status] || runtime.status;
-  document.querySelector(".live-indicator").classList.toggle("running", runtime.status === "running");
-  elements.restartLog.disabled = ["starting", "stopping"].includes(runtime.status);
-}
-
-function logLine(entry) {
-  const time = new Date(entry.timestamp).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return `<span class="log-line ${entry.stream}"><span class="log-time">${time}</span>${escapeHtml(entry.text)}</span>`;
-}
-
-function appendLog(entry) {
-  elements.logOutput.querySelector(".log-placeholder")?.remove();
-  elements.logOutput.insertAdjacentHTML("beforeend", logLine(entry));
-  elements.logOutput.scrollTop = elements.logOutput.scrollHeight;
-}
-
-async function loadLogs(id) {
-  try {
-    const data = await api(`/api/launchers/${id}/logs`);
-    if (state.activeLogId !== id) return;
-    elements.logOutput.innerHTML = data.logs.length ? data.logs.map(logLine).join("") : '<span class="log-placeholder">Noch keine Ausgabe. Starte den Prozess, um Logs zu sehen.</span>';
-    elements.logOutput.scrollTop = elements.logOutput.scrollHeight;
-  } catch (error) { toast(error.message, "error"); }
-}
-
-function openLogs(id) {
-  const found = findLauncher(id);
-  if (!found) return;
-  state.activeLogId = id;
-  elements.logTitle.textContent = `${found.project.name} / ${found.launcher.name}`;
-  elements.logCommand.textContent = `${found.launcher.relativeCwd} · ${found.launcher.command}`;
-  updateLogState(found.launcher.runtime);
-  elements.logDialog.showModal();
-  loadLogs(id);
-}
+const logViewer = createLogViewer({ api, findLauncher, runLauncher, statusLabels, escapeHtml, toast });
+const openLogs = (id) => logViewer.open(id);
 
 function resetFilters() {
   state.filter = "all"; state.technology = null; state.query = ""; elements.search.value = "";
+  state.listFocus = null;
+  listScroller.scrollTop = 0;
   state.category = null; localStorage.removeItem("devhub_category");
   document.querySelectorAll(".side-link").forEach((button) => { const active = button.dataset.filter === "all"; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
   render(false);
@@ -1349,6 +1347,8 @@ function resetFilters() {
 
 function setViewFilter(filter) {
   state.filter = filter;
+  state.listFocus = null;
+  listScroller.scrollTop = 0;
   state.page = "projects";
   state.panelOpen = false;
   elements.search.value = state.query;
@@ -1360,6 +1360,13 @@ function copyToClipboard(value, successMessage) {
   navigator.clipboard.writeText(value).then(() => toast(successMessage)).catch(() => toast("Kopieren war nicht möglich.", "error"));
 }
 
+function toggleFavorite(id) {
+  if (state.favorites.has(id)) state.favorites.delete(id);
+  else state.favorites.add(id);
+  localStorage.setItem("devhub_favorites", JSON.stringify([...state.favorites]));
+  render();
+}
+
 function handleProjectInteraction(event) {
   const gitWorkspaceLink = event.target.closest("[data-open-git-workspace]");
   if (gitWorkspaceLink) { openGitWorkspace(gitWorkspaceLink.dataset.openGitWorkspace); return; }
@@ -1367,7 +1374,7 @@ function handleProjectInteraction(event) {
   if (details) { openProjectDetails(details.dataset.openDetails); return; }
   if (event.target.closest("[data-close-panel]")) { closeProjectPanel(); return; }
   const favorite = event.target.closest("[data-favorite]");
-  if (favorite) { const id = favorite.dataset.favorite; state.favorites.has(id) ? state.favorites.delete(id) : state.favorites.add(id); localStorage.setItem("devhub_favorites", JSON.stringify([...state.favorites])); render(); return; }
+  if (favorite) { toggleFavorite(favorite.dataset.favorite); return; }
   const launcherAction = event.target.closest("[data-launcher-action]");
   if (launcherAction?.dataset.id) { runLauncher(launcherAction.dataset.id, launcherAction.dataset.launcherAction); return; }
   const projectAction = event.target.closest("[data-project-action]");
@@ -1381,9 +1388,8 @@ function handleProjectInteraction(event) {
   if (copyValue) { copyToClipboard(copyValue.dataset.copyValue, copyValue.dataset.copyLabel || "Kopiert."); return; }
   const clone = event.target.closest("[data-clone-repo]");
   if (clone) { gitWorkspace.openGithubClone(clone.dataset.cloneRepo, clone.dataset.cloneName); return; }
-  const paletteQuery = event.target.closest("[data-palette-query]");
-  if (paletteQuery) { palette.open(paletteQuery.dataset.paletteQuery); return; }
-  const opened = event.target.closest("[data-open-id]"); if (opened) { markRecent(opened.dataset.openId); renderStats(); return; }
+  if (event.target.closest("[data-github-more]")) { palette.open("GitHub"); return; }
+  const opened = event.target.closest("[data-open-id]"); if (opened) { markRecent(opened.dataset.openId); return; }
   if (event.target.closest("a, button, input, select, textarea, summary")) return;
   const card = event.target.closest("[data-project]");
   if (!card) return;
@@ -1396,13 +1402,6 @@ elements.grid.addEventListener("click", (event) => {
   handleProjectInteraction(event);
 });
 elements.gitPage.addEventListener("click", (event) => {
-  const filter = event.target.closest("[data-git-filter]");
-  if (filter) {
-    state.gitFilter = filter.dataset.gitFilter;
-    localStorage.setItem("devhub_git_filter", state.gitFilter);
-    renderGitPage();
-    return;
-  }
   if (event.target.closest("[data-rescan-workspace]")) { rescan(); return; }
   handleProjectInteraction(event);
 });
@@ -1420,7 +1419,7 @@ elements.grid.addEventListener("keydown", (event) => {
     const primary = card.classList.contains("wb-row") ? card.querySelector(".wb-row-act .wb-btn.primary") : null;
     if (primary) primary.click();
     else if (card.classList.contains("wb-row") && !card.classList.contains("focus")) focusListRow(card.dataset.project);
-    else openProjectDetails(card.dataset.project, { focusRow: true });
+    else openProjectDetails(card.dataset.project);
     return;
   }
   // Pfeiltasten wandern durch die Zeilen und nehmen den Detailbereich mit.
@@ -1455,14 +1454,31 @@ elements.categorySelect.addEventListener("change", () => setCategoryFilter(eleme
 elements.resetFilters.addEventListener("click", resetFilters);
 elements.search.addEventListener("input", () => {
   if (state.page === "git") state.gitQuery = elements.search.value;
-  else state.query = elements.search.value;
+  else {
+    state.query = elements.search.value;
+    state.listFocus = null;
+    listScroller.scrollTop = 0;
+  }
   render(false);
+});
+elements.search.addEventListener("keydown", (event) => {
+  if (state.page !== "projects" || event.isComposing || !state.listFocus) return;
+  if (event.key === "ArrowDown" || event.key === "Enter") {
+    event.preventDefault();
+    focusListRow(state.listFocus);
+  }
 });
 elements.sort.addEventListener("change", () => { state.sort = elements.sort.value; localStorage.setItem("devhub_sort", state.sort); render(false); });
 document.querySelector(".view-switch").addEventListener("click", (event) => {
   const button = event.target.closest("[data-view]");
   if (!button) return;
   setLauncher(button.dataset.view === "launcher");
+});
+document.querySelector("#launcher-quick").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-quick-filter]");
+  if (!button) return;
+  const filter = button.dataset.quickFilter;
+  setViewFilter(state.filter === filter ? "all" : filter);
 });
 elements.groupToggle.addEventListener("click", () => { state.group = state.group === "category" ? "none" : "category"; localStorage.setItem("devhub_group", state.group); render(false); });
 elements.rescan.addEventListener("click", rescan); elements.emptyAction.addEventListener("click", () => state.projects.length ? resetFilters() : openWorkspaceSettings());
@@ -1526,17 +1542,14 @@ elements.svcPanel.addEventListener("click", (event) => {
   const opened = event.target.closest("[data-open-id]");
   if (opened) markRecent(opened.dataset.openId);
 });
-document.querySelector("#close-log").addEventListener("click", () => elements.logDialog.close());
-document.querySelector("#clear-log").addEventListener("click", () => { elements.logOutput.innerHTML = '<span class="log-placeholder">Ansicht geleert. Neue Ausgaben erscheinen weiterhin live.</span>'; });
-elements.restartLog.addEventListener("click", () => { if (state.activeLogId) runLauncher(state.activeLogId, "restart"); });
-elements.logDialog.addEventListener("close", () => { state.activeLogId = null; }); elements.logDialog.addEventListener("click", (event) => { if (event.target === elements.logDialog) elements.logDialog.close(); });
 document.addEventListener("keydown", (event) => {
   const openMenu = headerMenus.find((entry) => !entry.menu.hidden);
   if (event.key === "Escape" && openMenu && !document.querySelector("dialog[open]")) { setHeaderMenu(openMenu, false); openMenu.button.focus(); return; }
+  if (document.querySelector("dialog[open]")) return;
   if (event.key === "Escape" && !elements.svcPanel.hidden) { setServicePanel(false); elements.svcPill.focus(); return; }
-  if (event.key === "Escape" && !elements.panel.hidden && !document.querySelector("dialog[open]")) { closeProjectPanel(); return; }
+  if (event.key === "Escape" && !elements.panel.hidden) { closeProjectPanel(); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") { event.preventDefault(); palette.open(); return; }
-  if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) { event.preventDefault(); (launcher.isOpen ? document.querySelector("#launcher-input") : elements.search).focus(); }
+  if (!state.panelOpen && event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) { event.preventDefault(); (launcher.isOpen ? document.querySelector("#launcher-input") : elements.search).focus(); }
 });
 
 const gitWorkspace = createGitWorkspace({ root: elements.gitPage, state, api, renderApp: () => render(false), renderPatch, escapeHtml, toast, projectAction: runProjectAction, rescan,
@@ -1550,19 +1563,31 @@ function paletteItems() {
   const items = [];
   const editorName = state.capabilities?.editor.name || "Editor";
   for (const project of state.projects) {
-    const keywords = `${project.relativePath} ${project.technologies.join(" ")}`;
+    const keywords = projectKeywords(project);
     const url = browserUrl(project);
     const openEditor = state.capabilities?.editor.available ? () => runProjectAction(project.id, "editor") : null;
     const openBrowser = url ? () => { markRecent(project.id); window.open(url, "_blank", "noopener"); } : null;
-    const base = { group: "Projekte", keywords, editor: openEditor, browser: openBrowser, rank: state.recent.includes(project.id) ? 4 - Math.min(3, state.recent.indexOf(project.id)) : 0 };
-    items.push({ ...base, icon: "folder-open", label: project.name, hint: projectIsRunning(project) ? "läuft" : project.relativePath, run: () => openProjectDetails(project.id), rank: base.rank + 2 });
-    for (const launcher of topLaunchers(project)) {
+    const favorite = state.favorites.has(project.id);
+    const running = projectIsRunning(project);
+    const rank = Number(running) * 3 + Number(favorite) * 2 + Math.max(0, 16 - recentIndex(project)) / 4;
+    const base = { group: "Aktionen", projectId: project.id, keywords, editor: openEditor, browser: openBrowser, rank };
+    items.push({ ...base, group: "Projekte", project, favorite, running, label: project.name,
+      hint: running ? projectState(project).label : project.relativePath, run: () => openProjectDetails(project.id) });
+    const starters = topLaunchers(project);
+    for (const launcher of starters) {
+      if (launcher.runtime.status === "stopping") continue;
       const running = ["starting", "running"].includes(launcher.runtime.status);
-      const single = topLaunchers(project).length === 1;
+      const single = starters.length === 1;
       items.push({ ...base, icon: running ? "stop" : "play", label: `${project.name}${single ? "" : ` · ${launcher.name}`} ${running ? "stoppen" : "starten"}`, hint: launcher.command, keywords: `${keywords} ${launcher.name}`, run: () => runLauncher(launcher.id, running ? "stop" : "start") });
     }
+    for (const entry of [...project.launchers, ...(project.tasks || []), ...(project.installers || [])]) {
+      if (entry.runtime.status === "stopped" && !entry.runtime.startedAt && !entry.runtime.stoppedAt) continue;
+      items.push({ ...base, icon: "terminal", label: `${project.name} · ${entry.name} · Log ansehen`, hint: entry.command,
+        keywords: `${keywords} protokoll ausgabe`, run: () => openLogs(entry.id) });
+    }
+    items.push({ ...base, icon: "star", label: `${project.name} ${favorite ? "aus Favoriten entfernen" : "zu Favoriten hinzufügen"}`, run: () => toggleFavorite(project.id) });
     for (const task of project.tasks || []) items.push({ ...base, icon: busyStatuses.includes(task.runtime.status) ? "stop" : "play", label: `${project.name}: ${task.name} ${busyStatuses.includes(task.runtime.status) ? "abbrechen" : "ausführen"}`, hint: task.command, keywords: `${keywords} ${task.name} skript aufgabe`, run: () => runLauncher(task.id, busyStatuses.includes(task.runtime.status) ? "stop" : "start") });
-    for (const installer of project.installers || []) items.push({ ...base, icon: "download", label: `${project.name}: ${installer.command}`, hint: installerReason(installer), keywords: `${keywords} installieren abhängigkeiten ${installer.manager}`, run: () => runLauncher(installer.id, "start"), rank: base.rank + 1 });
+    for (const installer of project.installers || []) if (!busyStatuses.includes(installer.runtime.status)) items.push({ ...base, icon: "download", label: `${project.name}: ${installer.command}`, hint: installerReason(installer), keywords: `${keywords} installieren abhängigkeiten ${installer.manager}`, run: () => runLauncher(installer.id, "start"), rank: base.rank + 1 });
     if (url) items.push({ ...base, icon: "arrow-up-right-from-square", label: `${project.name} im Browser öffnen`, hint: url.replace(/^https?:\/\//, "").replace(/\/$/, ""), run: openBrowser });
     if (openEditor) items.push({ ...base, icon: "code", label: `${project.name} in ${editorName} öffnen`, hint: "", run: openEditor });
     if (state.capabilities?.terminal.available) items.push({ ...base, icon: "terminal", label: `${project.name} im Terminal öffnen`, hint: "", run: () => runProjectAction(project.id, "terminal") });
@@ -1572,6 +1597,13 @@ function paletteItems() {
   const command = (icon, label, hint, run, keywords = "") => items.push({ group: "Befehle", icon, label, hint, run, keywords });
   if (state.launcher) command("list", "Projekte als Liste", "Sortieren, filtern, gruppieren", () => { setWorkspacePage("projects"); setLauncher(false); }, "klassisch tabelle zeilen");
   else command("circle-nodes", "Projekte auf Bahnen", "Alle Projekte um den Planeten", () => { setWorkspacePage("projects"); setLauncher(true); }, "launcher startrampe übersicht planet");
+  command("images", "Hintergrund wählen", "Motiv und Bewegung", () => document.querySelector("#background-open").click(), "himmel aussehen animation design");
+  command("code-branch", "Git-Zentrale öffnen", "", () => setWorkspacePage("git"), "repositories");
+  command("house", "Projekte anzeigen", "", () => setWorkspacePage("projects"));
+  command("rotate", "Workspace neu einlesen", state.root, rescan, "scan aktualisieren");
+  command("folder-tree", "Workspace wechseln …", state.root, openWorkspaceSettings, "ordner");
+  command("plus", "Repository klonen oder anlegen …", "", () => { setWorkspacePage("git"); gitWorkspace.openAddRepository(); }, "github git clone");
+  command("bars", document.body.classList.contains("wb-compact") ? "Liste mit normalem Abstand" : "Liste kompakt", "", () => document.querySelector("#density-toggle").click(), "dichte zeilen abstand");
   const stack = state.stack;
   if (stack?.installed) {
     const web = webOnline();
@@ -1581,15 +1613,9 @@ function paletteItems() {
   }
   const running = state.projects.flatMap((project) => project.launchers).filter((launcher) => ["starting", "running"].includes(launcher.runtime.status));
   if (running.length) command("stop", "Alle laufenden Starter stoppen", `${running.length} ${running.length === 1 ? "läuft" : "laufen"}`, () => running.forEach((launcher) => runLauncher(launcher.id, "stop")));
-  command("code-branch", "Git-Zentrale öffnen", "", () => setWorkspacePage("git"), "repositories");
-  command("house", "Projekte anzeigen", "", () => setWorkspacePage("projects"));
-  command("rotate", "Workspace neu einlesen", state.root, rescan, "scan aktualisieren");
-  command("folder-tree", "Workspace wechseln …", state.root, openWorkspaceSettings, "ordner");
-  command("plus", "Repository klonen oder anlegen …", "", () => { setWorkspacePage("git"); gitWorkspace.openAddRepository(); }, "github git clone");
-  command("bars", document.body.classList.contains("wb-compact") ? "Liste mit normalem Abstand" : "Liste kompakt", "", () => document.querySelector("#density-toggle").click(), "dichte zeilen abstand");
   if (state.github?.available) {
-    for (const repo of state.github.repositories.filter((item) => !gitWorkspace.isInWorkspace(item)).slice(0, 60)) {
-      items.push({ group: "Von GitHub klonen", icon: "cloud-arrow-down", label: `${repo.name} klonen`, hint: repo.isPrivate ? "privat" : "öffentlich", keywords: `${repo.nameWithOwner} ${repo.description || ""} github`, run: () => { setWorkspacePage("git"); gitWorkspace.openGithubClone(repo.nameWithOwner, repo.name); } });
+    for (const repo of gitWorkspace.missingRepositories(state.github.repositories)) {
+      items.push({ group: "GitHub", icon: "cloud-arrow-down", label: `${repo.nameWithOwner} klonen`, hint: repo.isPrivate ? "privat" : "öffentlich", keywords: `${repo.nameWithOwner} ${repo.description || ""} github`, run: () => { setWorkspacePage("git"); gitWorkspace.openGithubClone(repo.nameWithOwner, repo.name); } });
     }
   }
   return items;
@@ -1600,10 +1626,10 @@ async function loadGithubRepositories() {
   state.githubLoading = true;
   try { state.github = await gitWorkspace.githubRepositories(); }
   catch { state.github = { available: false, repositories: [] }; }
-  finally { state.githubLoading = false; palette.refresh(); render(); }
+  finally { state.githubLoading = false; render(); }
 }
 
-const palette = createPalette({ items: paletteItems, escapeHtml, onOpen: loadGithubRepositories });
+const palette = createPalette({ items: paletteItems, escapeHtml, projectIcon: (project) => launcher.icon(project, ""), onOpen: loadGithubRepositories });
 document.querySelector("#palette-open").addEventListener("click", () => palette.open());
 
 // Hauptaktion eines Projekts in der Startrampe. Sie folgt rowAction, stoppt aber nie etwas:
@@ -1697,7 +1723,7 @@ function launcherModel(project) {
     webOffline: Boolean(project.defaultUrl && !webOnline()),
     path: project.relativePath, technologies: project.technologies, when: shortAgo(project.modifiedAt),
     starters, installers, scripts, quick, git, favorite, isSelf: project.isSelf,
-    toggleFavorite: () => { favorite ? state.favorites.delete(project.id) : state.favorites.add(project.id); localStorage.setItem("devhub_favorites", JSON.stringify([...state.favorites])); render(); }
+    toggleFavorite: () => toggleFavorite(project.id)
   };
 }
 
@@ -1712,7 +1738,9 @@ function showLauncherDetails(project) {
 
 // Bahnen an oder aus; render() öffnet und schließt die Startrampe passend zu Seite und Ansicht.
 function setLauncher(open) {
+  state.panelOpen = false;
   state.launcher = open;
+  state.listFocus = null;
   localStorage.setItem("devhub_launcher", open ? "1" : "0");
   render(false);
 }
@@ -1728,7 +1756,7 @@ function attentionSignals() {
   const list = [];
   const stack = state.stack;
   const dependent = stackDependentProjects();
-  if (stack?.installed && !webOnline() && dependent.length) {
+  if (stackNeedsAttention()) {
     list.push({ kind: "Dienste", tone: "amber", icon: "power-off", title: `${stack.webServerName || "Der Webserver"} ist aus`,
       text: `${dependent.length === 1 ? "1 Projekt ist" : `${dependent.length} Projekte sind`} über ${stack.name} gerade nicht erreichbar.`,
       action: stackAction("start") ? { label: "Dienste starten", busy: Boolean(state.stackPending), run: () => runStackAction("start") } : null });
@@ -1753,7 +1781,13 @@ const placeHeadings = { all: "Woran arbeitest du?", attention: "Was braucht dich
 
 const launcher = createLauncher({
   // Der Ort in der Kopfzeile (Favoriten, Aufmerksamkeit …) bestimmt, welche Projekte auf den Bahnen stehen.
-  projects: () => state.projects.filter(placeFilters[state.filter] || (() => true)).sort(smartOrder),
+  projects: () => state.projects.filter(placeFilters[state.filter] || (() => true)).sort(state.filter === "recent" ? (a, b) => recentIndex(a) - recentIndex(b) : smartOrder),
+  findProject: (id) => state.projects.find((project) => project.id === id),
+  isFavorite: (id) => state.favorites.has(id),
+  query: () => state.query,
+  onQuery: (value) => { state.query = elements.search.value = value; },
+  onReset: resetFilters,
+  onWorkspace: openWorkspaceSettings,
   everything: () => [...state.projects].sort(smartOrder),
   signals: () => state.filter === "attention" ? attentionSignals() : null,
   total: () => state.projects.length,

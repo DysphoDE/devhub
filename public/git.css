@@ -393,14 +393,28 @@ button.gw-menu-row { width: 100%; }
 /* ───── Übersicht: der Planet ist das Remote ───── */
 /* layoutOverview setzt Einträge und Pillen auf die Bögen. Schmal (.flat) steht alles einfach untereinander. */
 .gw-orbitview { position: fixed; inset: 0; z-index: 1; }
-.gw-needs, .gw-calms { display: contents; }
+.gw-overview-projects, .gw-needs, .gw-calms { display: contents; }
 .gw-orbits { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .gw-orbits circle { fill: none; stroke: rgba(255, 255, 255, .24); stroke-width: 1; stroke-dasharray: 1 7; stroke-linecap: round; }
 .gw-planet { position: absolute; left: 36px; top: 50%; width: clamp(270px, 24vw, 392px); transform: translateY(-50%); }
 .gw-planet h2 { margin: 14px 0 0; color: var(--l-ink); font: 300 clamp(30px, 2.7vw, 42px)/1.08 var(--font-ui); letter-spacing: -.035em; text-wrap: balance; }
-.gw-planet > p.gw-planet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 8px; font-size: 13px; }
 .gw-planet > p:not(.gw-cap) { margin: 16px 0 0; color: var(--l-muted); font-size: 14px; line-height: 1.5; }
-.gw-planet-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.gw-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 22px; }
+.gw-filters button {
+  display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 8px 0 10px; border: 1px solid var(--l-hair);
+  border-radius: 11px; background: var(--l-fill); color: var(--l-muted); font: 520 12px/1.2 var(--font-ui); cursor: pointer;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.gw-filters button i { width: 13px; font-size: 11px; }
+.gw-filters button b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gw-filters button:disabled { opacity: .56; cursor: default; }
+.gw-filters button:enabled:hover { background: var(--l-hover); color: var(--l-ink); }
+.gw-filters button:enabled[aria-pressed="true"] { border-color: var(--l-line-strong); background: var(--l-active); color: var(--l-ink); }
+.gw-filters button:focus-visible { outline: 2px solid var(--l-ink); outline-offset: -2px; }
+.gw-filters [data-value="dirty"]:enabled i { color: var(--l-dirty); }
+.gw-filters [data-value="out"]:enabled i { color: var(--l-ahead); }
+.gw-filters [data-value="conflict"]:enabled i { color: var(--l-error); }
+.gw-planet-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .gw-planet-actions .wb-btn { min-height: 44px; padding: 0 18px; border-radius: 999px; }
 .gw-planet .gw-notice { margin: 18px 0 0; }
 .gw-planet-name { position: absolute; color: var(--l-muted); font: 500 12px/1 var(--mono); }
@@ -466,14 +480,37 @@ button.gw-menu-row { width: 100%; }
 .gw-fetch-actions .wb-btn.primary { --tone: var(--l-ahead); --tone-ink: var(--l-ahead-ink); border-color: color-mix(in srgb, var(--tone) 36%, transparent); background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--tone-ink); box-shadow: none; }
 .gw-fetch-actions .wb-btn.primary:hover:not(:disabled) { border-color: color-mix(in srgb, var(--tone) 62%, transparent); background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone-ink); }
 
-.gw-orbitview.flat { position: static; display: flex; flex-direction: column; gap: 16px; padding: 8px 0 40px; }
+/* Wenn die Bögen zu groß werden, bleibt links die Steuerung und rechts scrollen die Projekte.
+   In kleinen Fenstern scrollt die ganze Seite. Die Aktionen sind auch per Touch erreichbar. */
+.gw-orbitview.flat { position: static; display: flex; flex-direction: column; gap: 24px; padding: 8px 0 40px; }
 .gw-orbitview.flat :is(.gw-orbits, .gw-planet-name, .gw-leash) { display: none; }
 .gw-orbitview.flat :is(.gw-planet, .gw-lab, .gw-need, .gw-calm-repo) { position: static; width: auto; margin: 0; transform: none; }
-.gw-orbitview.flat .gw-calm-repo { position: relative; }
-.gw-orbitview.flat .gw-calm-card { display: none; }
-.gw-orbitview.flat .gw-need { height: auto; flex-wrap: wrap; }
-.gw-orbitview.flat .gw-needs { display: flex; flex-direction: column; gap: 18px; }
-.gw-orbitview.flat .gw-calms { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; }
+.gw-orbitview.flat .gw-overview-projects { display: flex; flex-direction: column; min-width: 0; gap: 14px; }
+.gw-orbitview.flat :is(.gw-needs, .gw-calms) { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.gw-orbitview.flat .gw-calms { grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr)); }
+.gw-orbitview.flat :is(.gw-needs, .gw-calms):empty { display: none; }
+.gw-orbitview.flat .gw-needs + .gw-lab { margin-top: 10px; }
+.gw-orbitview.flat :is(.gw-need, .gw-calm-repo) { display: flex; align-items: center; height: auto; gap: 10px; padding: 10px; border: 1px solid var(--l-hair); border-radius: 16px; background: var(--l-chip); }
+.gw-orbitview.flat .gw-need { padding: 15px; }
+.gw-orbitview.flat .gw-need-icon { transform: scale(.8); }
+.gw-orbitview.flat .gw-calm-name { flex: 1; min-width: 0; color: var(--l-text); }
+.gw-orbitview.flat .gw-calm-card { display: contents; visibility: visible; }
+.gw-orbitview.flat .gw-calm-card > :not(footer), .gw-orbitview.flat .gw-calm-card footer span { display: none; }
+@media (min-width: 1181px) {
+  .gw-orbitview:not(.flat) .gw-planet { max-height: calc(100dvh - 2 * var(--hub-top)); overflow-y: auto; scrollbar-width: thin; }
+  .gw-orbitview.flat { display: grid; flex: 1; min-height: 0; grid-template-columns: clamp(270px, 24vw, 392px) minmax(0, 1fr); gap: 8vw; padding: 0 0 0 12px; }
+  .gw-orbitview.flat .gw-planet { align-self: center; max-height: 100%; overflow-y: auto; scrollbar-width: thin; }
+  .gw-orbitview.flat .gw-overview-projects { overflow-y: auto; padding: 20px 14px 28px; scrollbar-width: thin; }
+  .gw-orbitview.flat .gw-overview-projects > * { flex: none; }
+}
+@media (min-width: 560px) and (max-width: 1180px) {
+  .gw-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 610px; }
+}
+@media (max-width: 400px) {
+  .gw-orbitview.flat .gw-need { padding: 10px 8px; gap: 6px; }
+  .gw-orbitview.flat .gw-need-text small { white-space: normal; overflow-wrap: anywhere; }
+  .gw-orbitview.flat .gw-need-name { font-size: 14px; }
+}
 
 /* ───── Verwaltung: Branches, Stashes, Tags, Repository ───── */
 .gw-management { min-height: 100%; padding: 12px 24px 32px; }

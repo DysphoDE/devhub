@@ -33,6 +33,14 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   try { dismissedGuides = new Set(JSON.parse(localStorage.getItem("devhub_git_guides") || "[]")); } catch { /* ignore */ }
   const icon = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
   const selected = () => state.projects.find(p => p.id === state.activeGitProjectId);
+  // Auch direkte Einstiege aus einem Projekt oder der Befehlspalette verlassen die Übersicht.
+  function selectRepository(projectId) {
+    menu = null;
+    state.activeGitProjectId = projectId;
+    view = "repo";
+    localStorage.setItem("devhub_git_project", projectId);
+    localStorage.setItem("devhub_git_view", view);
+  }
   const session = id => {
     if (!sessions.has(id)) {
       let draft = {};
@@ -108,7 +116,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (s.tab === "changes") {
       if (p.git.files.length) read(id, "stats", "stats");
       const available = p.git.files.filter(s.advanced ? (s.scope === "staged" ? staged : working) : () => true);
-      if (!available.some(f => f.path === s.file)) s.file = available[0]?.path || null;
+      filterFiles(available, s);
       if (s.file) read(id, `diff:${s.advanced ? "index" : "all"}:${s.file}`, `diff?file=${encodeURIComponent(s.file)}&combined=${!s.advanced}`);
     }
     if (s.tab === "history") {
@@ -168,7 +176,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   // Die Repositories stehen als Symbole auf dem Rand des Planeten (layoutDock setzt sie auf den Bogen): zuerst,
   // was Arbeit braucht, dahinter gedimmt alles Saubere. Gefiltert wird über die Suche in der Kopfzeile.
   function repositoryRail(repositories) {
-    const q = state.gitQuery.toLocaleLowerCase();
+    const q = state.gitQuery.trim().toLocaleLowerCase();
     const filtered = repositories.filter(p => `${p.name} ${p.relativePath} ${p.git.branch}`.toLocaleLowerCase().includes(q));
     const mark = p => p.git.files.some(conflict) ? "conflict" : p.git.dirty ? "dirty" : p.git.ahead ? "ahead" : p.git.behind ? "behind" : "";
     const title = p => `${p.name} · ${p.git.branch || "Detached HEAD"}${p.git.dirty ? ` · ${plural(p.git.changedFiles, "Datei", "Dateien")} geändert` : ""}${p.git.ahead ? ` · ↑${p.git.ahead}` : ""}${p.git.behind ? ` · ↓${p.git.behind}` : ""}`;
@@ -388,34 +396,45 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const tone = info.key === "clean" ? "ok" : info.key === "ahead" || info.key === "publish" ? "accent" : info.key === "behind" || info.key === "detached" ? "warn" : info.key === "diverged" ? "danger" : "neutral";
     return `<div class="gw-calm"><section class="gw-calm-main"><span class="gw-calm-icon tone-${tone}">${icon(glyph)}</span><h3>${title}</h3><p>${text}</p>${actions ? `<div class="gw-calm-actions">${actions}</div>` : ""}</section></div>`;
   }
+  // Dieselbe Dateiauswahl für Liste, Diff und nachgeladene Daten. Ein aktiver
+  // Filter bleibt auch im Index und in kleiner gewordenen Listen erreichbar.
+  function filterFiles(files, s) {
+    const query = s.fileQuery.toLocaleLowerCase();
+    const visible = query ? files.filter(f => f.path.toLocaleLowerCase().includes(query)) : files;
+    if (!visible.some(f => f.path === s.file)) s.file = visible[0]?.path || null;
+    return visible;
+  }
+  function fileSearch(files, s) {
+    if (files.length <= 6 && !s.fileQuery) return "";
+    return `<label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="fileQuery" data-focus-key="gw-file-search" aria-label="Dateien filtern" placeholder="Dateien filtern …" value="${esc(s.fileQuery)}"></label>`;
+  }
   function changeView(p) {
     const s = session(p.id);
     const w = data(p.id, "workspace");
     if (!p.git.files.length && !w?.operation) return calmView(p, w);
     if (s.advanced) return indexView(p);
     const files = p.git.files;
-    const visible = files.filter(f => f.path.toLocaleLowerCase().includes(s.fileQuery.toLocaleLowerCase()));
+    const visible = filterFiles(files, s);
     const chosen = includedFiles(p).length;
-    if (!files.some(f => f.path === s.file)) s.file = files[0]?.path || null;
     const status = f => conflict(f) ? "U" : f.worktreeStatus === "?" ? "A" : f.worktreeStatus !== "." ? f.worktreeStatus : f.indexStatus;
     const extra = f => button(icon("rotate-left"), "discard", `data-path="${esc(f.path)}" aria-label="Änderungen an ${esc(f.path)} verwerfen" title="Änderungen verwerfen …"`, false, "icon ghost gw-danger-link") + button(icon("ban"), "file-menu", `data-path="${esc(f.path)}" aria-label="${esc(f.path)} ignorieren" title="Datei oder Ordner ignorieren …"`, false, "icon ghost");
     const inOperation = w?.operation || count(p, conflict);
     return `<div class="gw-changes"><section class="gw-change-list"><header class="gw-list-head"><label class="gw-select-all"><input type="checkbox" data-gw-input="selectAll" data-focus-key="gw-check-all" aria-label="Alle Dateien für den Commit auswählen" ${chosen === files.length && files.length ? "checked" : ""} ${!files.length || busy || inOperation ? "disabled" : ""}><strong>${plural(files.length, "Datei", "Dateien")}</strong>${files.length ? `<small>${chosen} ausgewählt</small>` : ""}</label><span>${button(icon("layer-group"), "advanced-mode", 'aria-label="Einzelne Abschnitte vormerken" title="Index-Modus: einzelne Diff-Abschnitte vormerken"', false, "icon ghost")}</span></header>
-      ${files.length > 6 ? `<label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gw-input="fileQuery" data-focus-key="gw-file-search" aria-label="Dateien filtern" placeholder="Dateien filtern …" value="${esc(s.fileQuery)}"></label>` : ""}
+      ${fileSearch(files, s)}
       <div class="gw-files" data-gw-scroll="files" aria-label="Dateien für den Commit">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : "Keine Änderungen"}</strong><span>${files.length ? "Anderen Suchbegriff versuchen." : "Öffne das Projekt im Editor, dann erscheinen deine Änderungen hier."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. Die Auswahl gilt für diese Dateien.</p>' : ""}</div></section>${diffView(p)}</div>`;
   }
   function indexView(p) {
     const s = session(p.id);
     const w = data(p.id, "workspace");
     const files = p.git.files.filter(s.scope === "staged" ? staged : working);
-    if (!files.some(f => f.path === s.file)) s.file = files[0]?.path || null;
-    const visible = files.filter(f => f.path.toLocaleLowerCase().includes(s.fileQuery.toLocaleLowerCase()));
+    const visible = filterFiles(files, s);
     const status = f => conflict(f) ? "U" : s.scope === "staged" ? f.indexStatus : f.worktreeStatus;
     const extra = f => button(icon(s.scope === "staged" ? "minus" : "plus"), s.scope === "staged" ? "unstage-file" : "stage-file", `data-path="${esc(f.path)}" title="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}" aria-label="${s.scope === "staged" ? "Vormerkung lösen" : "Datei vormerken"}: ${esc(f.path)}"`, false, "icon ghost gw-visible");
     const inOperation = w?.operation || count(p, conflict);
     return `<div class="gw-changes"><section class="gw-change-list"><div class="gw-advanced-note"><span>${icon("layer-group")} Index-Modus · Abschnitte einzeln vormerken</span>${button("Zur Dateiauswahl", "simple-mode", "", false, "ghost sm gw-link")}</div>
       <div class="gw-change-switch" aria-label="Änderungen filtern">${button(`Arbeitsbaum <b>${count(p, working)}</b>`, "scope", 'data-value="working"', false, s.scope === "working" ? "active" : "")}${button(`Vorgemerkt <b>${count(p, staged)}</b>`, "scope", 'data-value="staged"', false, s.scope === "staged" ? "active" : "")}</div>
       <div class="gw-file-list-actions"><span>${plural(files.length, "Datei", "Dateien")}</span>${button(s.scope === "working" ? "Alle vormerken" : "Alle lösen", s.scope === "working" ? "stage-all" : "unstage-all", "", !files.length, "ghost sm gw-link")}</div>
+      ${fileSearch(files, s)}
       <div class="gw-files" data-gw-scroll="files" aria-label="Geänderte Dateien">${visible.length ? fileGroups(p, visible, status, extra) : `<div class="gw-list-empty">${icon(files.length ? "magnifying-glass" : "check")}<strong>${files.length ? "Keine passenden Dateien" : s.scope === "staged" ? "Noch nichts vorgemerkt" : "Keine lokalen Änderungen"}</strong><span>${s.scope === "staged" ? "Mit + Dateien oder Abschnitte für den nächsten Commit vormerken." : "Hier erscheinen deine Änderungen."}</span></div>`}${p.git.filesTruncated ? '<p class="gw-list-empty">Die ersten 500 Dateien werden angezeigt. „Alle vormerken“ erfasst auch weitere Dateien.</p>' : ""}</div></section>${diffView(p)}</div>`;
   }
   function patchView(patch, wrap = false) { return `<div class="gw-patch ${wrap ? "wrap" : ""}">${renderPatch(patch)}</div>`; }
@@ -431,6 +450,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const w = data(p.id, "workspace");
     const f = p.git.files.find(f => f.path === s.file);
     if (!f) {
+      if (s.fileQuery) return `<section class="gw-diff">${empty("magnifying-glass", "Keine passenden Dateien", "Ändere den Dateifilter, um einen Diff zu sehen.")}</section>`;
       const info = syncInfo(p, w);
       const emptyByState = {
         clean: ["check", "Alles synchron", `Arbeitsbaum sauber, ${esc(p.git.branch || "HEAD")} entspricht ${esc(p.git.upstream || "dem Remote")}.`, button(icon("clock-rotate-left") + " Verlauf ansehen", "tab", 'data-value="history"')],
@@ -538,13 +558,29 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   // layoutOverview setzt alles auf die Bögen.
   function overviewView(repositories) {
     const conflicts = p => p.git.files.some(conflict);
-    const kind = p => conflicts(p) ? "conflict" : !p.git.remoteName ? "noremote" : !p.git.upstream && p.git.lastCommit ? "publish" : p.git.ahead && p.git.behind ? "diverged" : p.git.behind ? "behind" : p.git.ahead ? "ahead" : "clean";
-    const q = state.gitQuery.toLocaleLowerCase();
+    const kind = p => conflicts(p) ? "conflict" : !p.git.remoteName ? "noremote" : !p.git.upstream && p.git.branch && p.git.lastCommit ? "publish" : p.git.ahead && p.git.behind ? "diverged" : p.git.behind ? "behind" : p.git.ahead ? "ahead" : "clean";
+    const q = state.gitQuery.trim().toLocaleLowerCase();
     const matches = p => `${p.name} ${p.relativePath} ${p.git?.branch || ""}`.toLocaleLowerCase().includes(q);
     const wants = p => needsAttention(p) || ["conflict", "publish"].includes(kind(p));
-    const need = repositories.filter(p => matches(p) && wants(p));
-    const calm = repositories.filter(p => matches(p) && !wants(p));
-    const withoutGit = state.projects.filter(p => !p.git && matches(p));
+    // Die Zähler beziehen sich immer auf die Suche. Ein auseinander gelaufener Branch
+    // erscheint sowohl bei eingehenden als auch bei ausgehenden Commits.
+    const repos = repositories.filter(matches);
+    const local = state.projects.filter(p => !p.git && matches(p));
+    const filters = [
+      ["all", "Alle", "layer-group", repos.concat(local)],
+      ["dirty", "Geändert", "pen", repos.filter(p => p.git.dirty)],
+      ["out", "Ausgehend", "arrow-up", repos.filter(p => p.git.ahead || kind(p) === "publish")],
+      ["in", "Eingehend", "arrow-down", repos.filter(p => p.git.behind)],
+      ["conflict", "Konflikte", "triangle-exclamation", repos.filter(conflicts)],
+      ["nogit", "Ohne Git", "folder", local]
+    ];
+    const visible = filters.find(([id]) => id === overviewFilter)[3];
+    const need = visible.filter(p => p.git && wants(p));
+    const calm = visible.filter(p => p.git && !wants(p));
+    const withoutGit = visible.filter(p => !p.git);
+    const controls = filters.map(([id, label, glyph, items]) =>
+      `<button type="button" data-gw="ov-filter" data-value="${id}" data-focus-key="gw-ov-${id}" aria-pressed="${overviewFilter === id}" ${!items.length && id !== "all" && overviewFilter !== id ? "disabled" : ""}>${icon(glyph)}${label}<b>${items.length}</b></button>`
+    ).join("");
     const pushable = repositories.filter(p => p.git.remoteName && p.git.branch && p.git.lastCommit && (p.git.ahead || !p.git.upstream) && !p.git.behind);
     const latestFetch = repositories.map(p => p.git.lastFetchAt).filter(Boolean).sort().pop();
     const tone = p => { const k = kind(p); return k === "conflict" || k === "diverged" ? "danger" : p.git.dirty ? "warn" : k === "ahead" || k === "publish" ? "info" : "neutral"; };
@@ -580,36 +616,45 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const card = p => `<div class="gw-calm-card" role="group" aria-label="${esc(p.name)}"><strong>${esc(p.name)}</strong><code>${esc(p.relativePath)} · ${esc(p.git.branch || "detached")}</code>
         ${spark(p)}<p title="${esc(p.git.lastCommit?.subject || "")}">${p.git.lastCommit ? esc(p.git.lastCommit.subject) : "Noch kein Commit"}</p>${githubLine(p)}
         <footer><span>${p.git.lastCommit ? ago(p.git.lastCommit.date) : ""} · ${total(p)} in 30 Tagen${kind(p) === "noremote" ? " · kein Remote" : ""}</span>${p.git.staleBranches?.length ? button(`${icon("broom")} ${p.git.staleBranches.length}`, "cleanup-branches", `data-id="${p.id}" title="Aufräumen: ${esc(p.git.staleBranches.join(", "))}"`, false, "sm ghost") : ""}${quick(p)}</footer></div>`;
-    const calmEntry = p => `<div class="gw-calm-repo"><button type="button" class="gw-calm-name" data-gw="repository" data-id="${p.id}">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button>${card(p)}</div>`;
-    const noGitEntry = p => `<div class="gw-calm-repo nogit"><button type="button" class="gw-calm-name" data-gw="init-dialog" data-id="${p.id}" title="Noch kein Git-Repository">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button><div class="gw-calm-card"><strong>${esc(p.name)}</strong><p>Noch kein Git-Repository.</p><footer><span></span>${button("Git anlegen", "init-dialog", `data-id="${p.id}"`, false, "sm")}</footer></div></div>`;
+    const calmEntry = p => `<div class="gw-calm-repo"><button type="button" class="gw-calm-name" data-gw="repository" data-id="${p.id}" aria-label="${esc(p.name)} öffnen">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button>${card(p)}</div>`;
+    const noGitEntry = p => `<div class="gw-calm-repo nogit"><button type="button" class="gw-calm-name" data-gw="init-dialog" data-id="${p.id}" aria-label="Git für ${esc(p.name)} anlegen" title="Noch kein Git-Repository">${projectIcon(p)}<span>${esc(projectTitle(p))}</span></button><div class="gw-calm-card"><strong>${esc(p.name)}</strong><p>Noch kein Git-Repository.</p><footer><span></span>${button("Git anlegen", "init-dialog", `data-id="${p.id}"`, false, "sm")}</footer></div></div>`;
     queueMicrotask(() => loadGitHubStatus());
     const label = (name, tone, text, n) => n ? `<div class="gw-lab ${tone}" data-gw-lab="${name}"><span class="launcher-label"><span>${text}</span><small>${n}</small></span></div>` : "";
+    const secondary = withoutGit.length ? calm.length ? "Weitere Projekte" : "Ohne Git" : "Sauber";
+    const heading = !visible.length ? "Keine Treffer"
+      : need.length ? `${plural(need.length, "Repository braucht", "Repositories brauchen")} dich`
+      : !calm.length ? `${plural(withoutGit.length, "Projekt", "Projekte")} ohne Git`
+      : "Alles erledigt";
+    const summary = !visible.length ? "Ändere die Suche oder den Filter."
+      : visible.length === withoutGit.length ? "Wähle ein Projekt, um Git darin einzurichten."
+      : [calm.length ? `${plural(calm.length, "Repository ist", "Repositories sind")} sauber.` : "", latestFetch ? `Zuletzt geholt ${ago(latestFetch)}.` : ""].filter(Boolean).join(" ");
     return `<div class="gw-orbitview">
       <svg class="gw-orbits" aria-hidden="true"></svg>
       <section class="gw-planet">
         <p class="gw-cap">Git-Zentrale</p>
-        <h2>${need.length ? `${plural(need.length, "Repository braucht", "Repositories brauchen")} dich` : q ? "Nichts davon braucht dich" : "Alles liegt auf dem Planeten"}</h2>
-        <p>${calm.length ? `${plural(calm.length, "Repository ist", "Repositories sind")} sauber und auf dem Stand des Remotes.` : ""} ${latestFetch ? `Zuletzt geholt ${ago(latestFetch)}.` : ""}${!need.length && !calm.length && !withoutGit.length ? "Kein Repository passt zur Suche." : ""}</p>
-        ${withoutGit.length > 3 ? `<p class="gw-planet-foot">${plural(withoutGit.length, "Projekt", "Projekte")} ohne Git. ${button("Git anlegen oder klonen …", "add", "", false, "ghost sm gw-link")}</p>` : ""}
-        <div class="gw-planet-actions">${fetchAllButton(repositories).replace('class="wb-btn"', 'class="wb-btn primary"')}${pushable.length ? button(icon("arrow-up") + ` ${plural(pushable.length, "Repo", "Repos")} pushen`, "push-all", 'title="Alle Repositories mit lokalen Commits pushen"', false, "gw-tint tone-info") : ""}</div>
+        <h2 aria-live="polite">${heading}</h2>
+        ${summary ? `<p>${summary}</p>` : ""}
+        <div class="gw-filters" role="group" aria-label="Projekte nach Git-Status filtern">${controls}</div>
+        <div class="gw-planet-actions">${!repositories.length || overviewFilter === "nogit"
+          ? button(icon("plus") + " Repository hinzufügen", "add", "", false, "primary")
+          : fetchAllButton(repositories).replace('class="wb-btn"', 'class="wb-btn primary"')}${pushable.length && !q && overviewFilter === "all" ? button(icon("arrow-up") + ` ${plural(pushable.length, "Repo", "Repos")} pushen`, "push-all", 'title="Alle Repositories mit lokalen Commits pushen"', false, "gw-tint tone-info") : ""}</div>
         ${notice ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${notice.id ? `<b>${esc(state.projects.find(x => x.id === notice.id)?.name || "")}</b> · ` : ""}${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "icon ghost")}</div>` : ""}
       </section>
       <span class="gw-planet-name" aria-hidden="true">origin</span>
-      ${label("need", "tone-amber", "Braucht dich", need.length)}<div class="gw-needs">${need.map(needEntry).join("")}</div>
-      ${label("calm", "", "Sauber", calm.length)}<div class="gw-calms">${calm.map(calmEntry).join("")}${withoutGit.length <= 3 ? withoutGit.map(noGitEntry).join("") : ""}</div>
+      <div class="gw-overview-projects" data-gw-scroll="overview">
+        ${label("need", "tone-amber", "Braucht dich", need.length)}<div class="gw-needs">${need.map(needEntry).join("")}</div>
+        ${label("calm", "tone-blue", secondary, calm.length + withoutGit.length)}<div class="gw-calms">${calm.map(calmEntry).join("")}${withoutGit.map(noGitEntry).join("")}</div>
+      </div>
     </div>`;
   }
 
-  // Setzt die Übersicht auf Bögen um den Planeten. In schmalen Fenstern bleibt sie eine einfache Folge.
+  // Nur auf Bögen anordnen, wenn auch der letzte Eintrag erreichbar bleibt.
   function layoutOverview() {
     const stage = root.querySelector(".gw-orbitview");
     if (!stage) return;
-    const wide = innerWidth >= 1181;
-    stage.classList.toggle("flat", !wide);
     const needs = [...stage.querySelectorAll(".gw-need")], calms = [...stage.querySelectorAll(".gw-calm-repo")];
     const labels = { need: stage.querySelector('[data-gw-lab="need"]'), calm: stage.querySelector('[data-gw-lab="calm"]') };
     const svg = stage.querySelector(".gw-orbits");
-    if (!wide) { for (const el of [...needs, ...calms, labels.need, labels.calm]) if (el) { el.style.left = ""; el.style.top = ""; } svg.innerHTML = ""; return; }
     const { cx, cy, r, unit } = planetGeometry();
     const hubTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hub-top")) || 80;
     const top = hubTop + 62, bottom = innerHeight - 52, span = Math.max(120, bottom - top);
@@ -618,11 +663,26 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const radii = [];
     // Was dich braucht: innen, mit Abstand zueinander; passen nicht alle auf einen Bogen, folgt ein weiterer.
     const inner = r + Math.max(124, unit * .07), needWidth = 396, perNeed = Math.max(1, Math.floor(span / 92));
+    const first = inner + Math.ceil(needs.length / perNeed) * needWidth;
+    const room = innerWidth - 20 - (cx + first);
+    const capacity = (pitch, gap) => Math.floor(span / pitch) * Math.floor(room / gap);
+    const named = calms.length <= capacity(38, 176);
+    const flat = innerWidth < 1181 || innerHeight < 620 || room < 0 ||
+      (calms.length > 0 && (room < 176 || (!named && calms.length > capacity(46, 54))));
+    stage.classList.toggle("flat", flat);
+    stage.classList.toggle("icons", !flat && !named);
+    if (flat) {
+      for (const el of [...needs, ...calms, labels.need, labels.calm]) {
+        if (el) { el.style.left = ""; el.style.top = ""; }
+      }
+      svg.innerHTML = "";
+      return;
+    }
     let radius = inner;
     for (let start = 0; start < needs.length; start += perNeed) {
       const group = needs.slice(start, start + perNeed), pitch = Math.max(92, Math.min(170, span / group.length));
       group.forEach((el, index) => {
-        const y = cy + (index - (group.length - 1) / 2) * pitch;
+        const y = (top + bottom) / 2 + (index - (group.length - 1) / 2) * pitch;
         put(el, radius, y);
         const leash = el.querySelector(".gw-leash"), length = radius - r - 4;
         el.classList.toggle("far", start > 0);
@@ -636,21 +696,19 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     }
     if (labels.need) put(labels.need, inner, top - 36);
     // Saubere: außen, eng. Reicht der Platz nicht für Namen, stehen nur die Symbole.
-    const first = needs.length ? radius : inner, room = innerWidth - 20 - (cx + first);
-    const named = calms.length <= Math.max(1, Math.floor(span / 38)) * Math.max(1, Math.floor(room / 176));
-    stage.classList.toggle("icons", !named);
     const pitch = named ? 38 : 46, gap = named ? 176 : 54, per = Math.max(1, Math.floor(span / pitch));
     calms.forEach((el, index) => {
       const ring = Math.floor(index / per), y = top + pitch / 2 + (index % per) * pitch;
       put(el, first + ring * gap, y);
       el.classList.toggle("up", y > cy + 60);
-      el.classList.toggle("left", arcX(first + ring * gap, y) > innerWidth - 330);
+      el.classList.toggle("left", arcX(first + ring * gap, y) + (named ? 166 : 34) > innerWidth - 310);
       if (!radii.includes(first + ring * gap)) radii.push(first + ring * gap);
     });
     if (labels.calm) put(labels.calm, first, top - 36);
     svg.setAttribute("viewBox", `0 0 ${innerWidth} ${innerHeight}`);
     svg.innerHTML = radii.map(value => `<circle cx="${cx}" cy="${cy}" r="${value}"/>`).join("");
     const name = stage.querySelector(".gw-planet-name");
+    name.hidden = cx + r - 74 < 48 + Math.min(392, Math.max(270, innerWidth * .24));
     name.style.left = `${Math.round(cx + r - 74)}px`; name.style.top = `${Math.round(cy + 12)}px`;
   }
 
@@ -707,22 +765,22 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const scrolls = [...root.querySelectorAll("[data-gw-scroll]"), ...rail.querySelectorAll("[data-gw-scroll]")].map(el => [el.dataset.gwScroll, el.scrollTop, el.scrollLeft]);
     const railHtml = repositoryRail(repositories);
     if (rail.__gwHtml !== railHtml) { rail.__gwHtml = railHtml; rail.innerHTML = railHtml; }
-    const showOverview = view === "overview" && repositories.length > 0;
-    const body = !repositories.length ? empty("code-branch", "Dein Git-Arbeitsbereich", "Klone ein Repository oder aktiviere Git in einem vorhandenen Projekt.", button("Repository hinzufügen", "add", "", false, "primary"))
+    const showOverview = view === "overview" || !repositories.length;
+    const body = !state.projects.length ? empty("code-branch", "Dein Git-Arbeitsbereich", "Klone ein Repository oder aktiviere Git in einem vorhandenen Projekt.", button("Repository hinzufügen", "add", "", false, "primary"))
       : showOverview ? overviewView(repositories)
       : threadView(p, w) + `<section class="gw-stage">` + header(p, w) + guide(p, w) + (notice?.id === p.id ? `<div class="gw-notice ${notice.error ? "error" : "success"}" role="${notice.error ? "alert" : "status"}">${icon(notice.error ? "circle-exclamation" : "circle-check")}<span>${esc(notice.message)}</span>${button(icon("xmark"), "dismiss-notice", 'aria-label="Meldung schließen"', false, "icon ghost")}</div>` : "") + `<div class="gw-view" data-gw-scroll="view">${s.tab === "changes" ? changeView(p) : s.tab === "history" ? historyView(p) : s.tab === "branches" ? branchView(p, w) : s.tab === "stashes" ? stashView(p, w) : s.tab === "tags" ? tagsView(p, w) : settingsView(p, w)}</div></section><svg class="gw-dock-leash" aria-hidden="true"><path/></svg>`;
-    document.body.classList.toggle("git-overview", showOverview || !repositories.length);
+    document.body.classList.toggle("git-overview", showOverview);
     const html = `<div class="gw-shell ${showOverview ? "overview" : "repo"} ${menu ? "menu-open" : ""}"><main class="gw-main" aria-label="Git-Repository">${transfers.has("clone") ? `<div class="gw-notice progress" role="status">${icon("cloud-arrow-down")}<strong>Repository wird geklont</strong>${transferView("clone")}</div>` : ""}${body}</main></div>`;
     if (root.__gwHtml !== html) {
       root.__gwHtml = html;
       root.innerHTML = html;
       root.querySelectorAll("[data-width]").forEach(el => { el.style.width = `${el.dataset.width}%`; });
+      layoutOverview();
       for (const [id, top, left] of scrolls) { const el = document.querySelector(`[data-gw-scroll="${id}"]`); if (el) { el.scrollTop = top; el.scrollLeft = left; } }
       if (focusKey) { const el = document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`); el?.focus({ preventScroll: true }); if (selection && el?.setSelectionRange) { try { el.setSelectionRange(...selection); } catch { /* search fields */ } } }
     }
     if (p && !data(p.id, "workspace") && !pendingReads.has(key(p.id, "workspace"))) queueMicrotask(() => ensure(p.id));
     setPlace?.(showOverview ? "read" : "desk");
-    layoutOverview();
     layoutDock();
     renderFetchDialog();
   }
@@ -758,8 +816,8 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
       if (result.projects) state.projects = result.projects;
       if (["commit", "amend", "commit-files", "amend-files"].includes(action)) { Object.assign(session(id), { summary: "", description: "", amend: false, commit: null }); saveDraft(id); }
       if (["checkout", "checkout-remote", "create-branch"].includes(action)) Object.assign(session(id), { commit: null, file: null, comparison: null, amend: false, branchQuery: "" });
-      if (action === "init") { state.activeGitProjectId = id; }
-      if (action === "clone" || action === "github-clone") { const p = state.projects.find(p => p.relativePath === payload.name); if (p) { state.activeGitProjectId = p.id; view = "repo"; localStorage.setItem("devhub_git_project", p.id); } }
+      if (action === "init") selectRepository(id);
+      if (action === "clone" || action === "github-clone") { const p = state.projects.find(p => p.relativePath === payload.name); if (p) selectRepository(p.id); }
       notice = { id: action === "fetch-all" ? null : id || state.activeGitProjectId, message: result.message, error: Boolean(result.failed) };
       success = true;
     } catch (error) {
@@ -927,7 +985,16 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     interact(target).catch(error => toast(error.message, "error"));
   });
   // The GitHub list comes from the locally signed-in GitHub CLI; cloning runs through gh so private repositories work without extra setup.
-  const inWorkspace = repo => state.projects.find(p => p.git?.remoteUrl && p.git.remoteUrl.replace(/\.git$/, "").toLowerCase().endsWith(`github.com/${repo.nameWithOwner.toLowerCase()}`));
+  // remoteUrl ist die Web-Adresse des Remotes. Ein Index pro Abgleich spart
+  // wiederholte Durchläufe über den Workspace bei großen GitHub-Konten.
+  function githubWorkspaceNames() {
+    const names = new Set();
+    for (const project of state.projects) {
+      const match = project.git?.remoteUrl?.match(/^https?:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/i);
+      if (match) names.add(match[1].toLowerCase());
+    }
+    return names;
+  }
   function githubList() {
     if (githubLoading && !github) return `<p class="gw-github-note">${icon("spinner fa-spin")} GitHub-Repositories werden geladen …</p>`;
     if (!github) return "";
@@ -935,7 +1002,8 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     const q = githubQuery.trim().toLocaleLowerCase();
     const rows = github.repositories.filter(r => `${r.nameWithOwner} ${r.description}`.toLocaleLowerCase().includes(q));
     if (!rows.length) return `<p class="gw-github-note">${github.repositories.length ? "Kein Repository passt zur Suche." : "Dieses Konto hat noch keine Repositories."}</p>`;
-    return rows.slice(0, 60).map(r => { const existing = inWorkspace(r); return `<button type="button" class="gw-menu-row gw-menu-main ${existing ? "current" : ""}" data-gw="github-clone" data-repo="${esc(r.nameWithOwner)}" data-name="${esc(r.name)}" ${existing ? 'title="Liegt bereits im Workspace"' : ""}>${icon(r.isPrivate ? "lock" : "book")}<span><strong>${esc(r.nameWithOwner)}</strong><small>${r.description ? esc(r.description) + " · " : ""}${r.isFork ? "Fork · " : ""}${r.pushedAt ? `Push ${ago(r.pushedAt)}` : ""}</small></span>${existing ? `<span class="gw-chip tone-ok">im Workspace</span>` : `<small>${esc(r.defaultBranch || "")}</small>`}</button>`; }).join("") + (rows.length > 60 ? `<p class="gw-github-note">${rows.length - 60} weitere. Suche eingrenzen.</p>` : "");
+    const local = githubWorkspaceNames();
+    return rows.slice(0, 60).map(r => { const existing = local.has(r.nameWithOwner.toLowerCase()); return `<button type="button" class="gw-menu-row gw-menu-main ${existing ? "current" : ""}" data-gw="github-clone" data-repo="${esc(r.nameWithOwner)}" data-name="${esc(r.name)}" ${existing ? 'title="Liegt bereits im Workspace"' : ""}>${icon(r.isPrivate ? "lock" : "book")}<span><strong>${esc(r.nameWithOwner)}</strong><small>${r.description ? esc(r.description) + " · " : ""}${r.isFork ? "Fork · " : ""}${r.pushedAt ? `Push ${ago(r.pushedAt)}` : ""}</small></span>${existing ? `<span class="gw-chip tone-ok">im Workspace</span>` : `<small>${esc(r.defaultBranch || "")}</small>`}</button>`; }).join("") + (rows.length > 60 ? `<p class="gw-github-note">${rows.length - 60} weitere. Suche eingrenzen.</p>` : "");
   }
   function refreshGithubList() {
     const list = dialog.querySelector(".gw-github-list"); if (list) list.innerHTML = githubList();
@@ -951,7 +1019,7 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
   function addRepository() {
     const options = state.projects.filter(p => !p.git);
     modal("Repository hinzufügen", "Aus deinem GitHub-Konto, per URL oder als neues Git in einem vorhandenen Projekt.", `<section class="gw-github"><header>${icon("cloud-arrow-down")}<strong>Von GitHub klonen</strong><small class="gw-github-account"></small>${button(icon("rotate"), "github-refresh", 'aria-label="GitHub-Liste neu laden" title="Liste neu laden"', false, "icon ghost")}</header><label class="gw-search">${icon("magnifying-glass")}<input type="search" data-gh-search aria-label="GitHub-Repositories durchsuchen" placeholder="GitHub-Repository suchen …" value="${esc(githubQuery)}"></label><div class="gw-github-list">${githubList()}</div></section>
-      <div class="gw-dialog-divider">Oder per URL klonen</div>` + field("Repository-URL", "url", "", 'placeholder="https://github.com/name/repository.git" required') + field("Neuer Ordnername", "name", "", 'placeholder="mein-projekt" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*"') + (options.length ? `<div class="gw-dialog-divider">Oder Git in einem vorhandenen Projekt aktivieren</div><div class="gw-init-list">${options.map(p => button(esc(p.name) + " · Git anlegen", "init-dialog", `data-id="${p.id}"`)).join("")}</div>` : ""), "Per URL klonen", payload => run("clone", payload));
+      <div class="gw-dialog-divider">Oder per URL klonen</div>` + field("Repository-URL", "url", "", 'placeholder="https://github.com/name/repository.git" required') + field("Neuer Ordnername", "name", "", 'placeholder="mein-projekt" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]*"') + (options.length ? `<div class="gw-dialog-divider">Oder Git in einem vorhandenen Projekt aktivieren</div><div class="gw-init-list">${options.map(p => button(esc(p.name) + " · Git anlegen", "init-dialog", `data-id="${p.id}"`)).join("")}</div>` : ""), "Per URL klonen", payload => run("clone", payload));
     dialog.querySelector("[data-gh-search]")?.focus();
     loadGithub();
   }
@@ -971,24 +1039,36 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (action === "add") { addRepository(); return; }
     if (action === "github-refresh") { loadGithub(true); return; }
     if (action === "github-clone") {
-      const repo = target.dataset.repo; const existing = github?.repositories?.find(r => r.nameWithOwner === repo);
-      if (existing && inWorkspace(existing)) { toast("Dieses Repository liegt schon im Workspace."); return; }
-      modal("Von GitHub klonen", `${repo} wird mit der Anmeldung der GitHub CLI in den Workspace geklont.`, field("Ordnername im Workspace", "name", target.dataset.name, 'required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" maxlength="100"') + `<code class="gw-confirm-target">${esc(existing?.url || `https://github.com/${repo}`)}</code>`, "Klonen", form => run("github-clone", { repo, name: form.name })); return;
+      const repo = target.dataset.repo;
+      const existing = github?.repositories?.find(r => r.nameWithOwner === repo);
+      if (githubWorkspaceNames().has(repo.toLowerCase())) { toast("Dieses Repository liegt schon im Workspace."); return; }
+      modal("Von GitHub klonen", `${repo} wird mit der Anmeldung der GitHub CLI in den Workspace geklont.`, field("Ordnername im Workspace", "name", target.dataset.name, 'required pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]*" maxlength="100"') + `<code class="gw-confirm-target">${esc(existing?.url || `https://github.com/${repo}`)}</code>`, "Klonen", form => run("github-clone", { repo, name: form.name })); return;
     }
     if (action === "init-dialog") {
       const project = state.projects.find(p => p.id === target.dataset.id);
       modal("Git-Repository anlegen", `Git im Projekt „${project.name}“ initialisieren. Dateien werden anschließend als neue Änderungen angezeigt.`, "", "Git anlegen", () => run("init", {}, project.id)); return;
     }
     if (action === "overview") { view = "overview"; localStorage.setItem("devhub_git_view", view); render(); return; }
-    if (action === "ov-filter") { overviewFilter = target.dataset.value; render(); return; }
+    if (action === "ov-filter") {
+      overviewFilter = target.dataset.value;
+      root.querySelector(".gw-overview-projects").scrollTop = 0;
+      render();
+      return;
+    }
     if (action === "ov-action") { await run(target.dataset.action, {}, target.dataset.id); return; }
     if (action === "fetch-all") { await fetchAll(); return; }
     if (action === "push-all") {
       const targets = state.projects.filter(x => x.git?.remoteName && x.git.branch && x.git.lastCommit && (x.git.ahead || !x.git.upstream) && !x.git.behind);
       modal("Repositories pushen", `${plural(targets.length, "Repository wird", "Repositories werden")} nacheinander zum Remote übertragen.`, `<ul class="gw-dialog-list">${targets.map(x => `<li><strong>${esc(x.name)}</strong><small>${esc(x.git.branch)} · ${x.git.upstream ? plural(x.git.ahead, "Commit", "Commits") : "veröffentlichen"}</small></li>`).join("")}</ul>`, "Alle pushen", async () => { dialog.close(); await runEach("push", targets.map(x => x.id), "Push"); return true; }); return;
     }
-    if (action === "repository") { state.activeGitProjectId = target.dataset.id; view = "repo"; localStorage.setItem("devhub_git_view", view); localStorage.setItem("devhub_git_project", state.activeGitProjectId); render(); ensure(state.activeGitProjectId); return; }
-    if (action === "cleanup-branches") { state.activeGitProjectId = target.dataset.id; session(target.dataset.id).tab = "branches"; view = "repo"; localStorage.setItem("devhub_git_view", view); localStorage.setItem("devhub_git_project", state.activeGitProjectId); render(); ensure(state.activeGitProjectId); return; }
+    if (action === "repository" || action === "cleanup-branches") {
+      selectRepository(target.dataset.id);
+      if (action === "cleanup-branches") session(target.dataset.id).tab = "branches";
+      else if (target.closest(".gw-need") && target.classList.contains("wb-btn")) session(target.dataset.id).tab = "changes";
+      render();
+      ensure(state.activeGitProjectId);
+      return;
+    }
     if (action === "dismiss-notice") { notice = null; render(); return; }
     if (!p) return;
     if (action === "dismiss-guide") { dismissedGuides.add(target.dataset.value); localStorage.setItem("devhub_git_guides", JSON.stringify([...dismissedGuides])); render(); return; }
@@ -1124,15 +1204,18 @@ export function createGitWorkspace({ root, state, api, renderApp, renderPatch, e
     if (file && ["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); const files = [...root.querySelectorAll('.gw-file > button[data-gw="file"]')]; const next = files[files.indexOf(file) + (event.key === "ArrowDown" ? 1 : -1)]; if (next) { const path = next.dataset.path; interact(next).then(() => root.querySelector(`.gw-file > button[data-path="${CSS.escape(path)}"]`)?.focus()); } }
   });
   return {
-    render, load: ensure, progress,
+    render, load: ensure, progress, selectRepository,
     // Ort des Himmels: in der Übersicht steht der Planet als origin in der Mitte der Bahnen, sonst liegt er zurückgenommen links.
-    place: () => state.page === "git" && state.page !== "git" ? "work" : view === "overview" && state.projects.some(p => p.git) ? "read" : "desk",
+    place: () => view === "overview" || !state.projects.some(p => p.git) ? "read" : "desk",
     layout: () => { layoutOverview(); layoutDock(); },
     fetchAllProgress: snapshot => { fetchRun = snapshot; render(); },
     openAddRepository: () => { if (!busy) addRepository(); },
     // Für die Befehlspalette und die Projektliste: GitHub-Repositories des angemeldeten Kontos und der Klon-Dialog.
     githubRepositories: async () => { await loadGithub(); return github; },
-    isInWorkspace: repo => Boolean(inWorkspace(repo)),
+    missingRepositories(repositories) {
+      const local = githubWorkspaceNames();
+      return repositories.filter((repo) => !local.has(repo.nameWithOwner.toLowerCase()));
+    },
     openGithubClone: (repo, name) => { if (!busy) interact({ dataset: { gw: "github-clone", repo, name } }).catch(error => toast(error.message, "error")); }
   };
 }

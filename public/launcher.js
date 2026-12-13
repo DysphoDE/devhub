@@ -3,13 +3,17 @@
 // Ein Klick öffnet das Aktionsmenü, Tippen filtert, Enter öffnet das Menü des ersten Treffers.
 // Daten und Aktionen liefert app.js (model, action); hier liegen Layout, Bewegung, Menü und Tastatur.
 // Den Himmel selbst rechnet launcher-scene.js.
-import { createScene, planetGeometry, limbX as planetLimbX } from "./launcher-scene.js";
-import { setupBackgroundPicker, storedBackground } from "./background-picker.js";
+import { planetGeometry, limbX as planetLimbX } from "./launcher-scene.js";
+import { setupBackground } from "./background-picker.js";
+import { highlight, rankProjects, searchWords } from "./search.js";
 
 // Farben der Gruppen, in der Reihenfolge der Kategorien. Liste und Karten nutzen dieselbe Folge.
 export const categoryTones = ["teal", "amber", "rose", "blue", "green", "orange", "cyan"];
 
-export function createLauncher({ projects, everything, signals, total, heading, categoryGroups, action, model, onMenuOpen, details, escapeHtml: esc, modKeyLabel }) {
+export function createLauncher({
+  projects, everything, findProject, isFavorite, query, onQuery, onReset, onWorkspace, signals, total,
+  heading, categoryGroups, action, model, onMenuOpen, details, escapeHtml: esc, modKeyLabel
+}) {
   const root = document.querySelector("#launcher");
   const atlas = document.querySelector("#launcher-atlas");
   const input = document.querySelector("#launcher-input");
@@ -24,28 +28,23 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   const sheet = matchMedia("(max-width: 720px)");
 
   let lastHtml = "";
-  let firstId = null;
   let entrance = false;
   let active = false;
   let leaving = 0;
   let opened = false;
 
   // ───── Himmel ─────
-  // Ohne WebGL2 bleibt ein gemalter Himmel aus CSS-Verläufen (.no-gl), an derselben Stelle.
+  // Ohne WebGL2 bleibt das Vorschaubild (.no-gl) an derselben Stelle.
   // Welche Welt er zeigt, wählt der Knopf „Hintergrund wählen“ (background-picker.js).
   const canvas = document.querySelector("#sky-scene");
-  document.documentElement.dataset.background = storedBackground();
-  const scene = createScene(canvas, { calm: calm.matches, world: storedBackground() });
-  if (!scene) document.documentElement.classList.add("no-gl");
-  setupBackgroundPicker({ onChange: (name) => scene?.world(name), preview: scene && ((name, width, height) => scene.preview(name, width, height)) });
+  const scene = setupBackground(canvas, calm);
   let planet = planetGeometry();
 
   function measure() {
     planet = planetGeometry();
     const style = document.documentElement.style;
     style.setProperty("--planet-x", `${planet.cx.toFixed(1)}px`);
-    style.setProperty("--planet-y", `${planet.cy.toFixed(1)}px`);
-    style.setProperty("--planet-r", `${planet.r.toFixed(1)}px`);
+    style.setProperty("--sky-width", `${planet.unit.toFixed(1)}px`);
   }
   measure();
   scene?.start();
@@ -61,10 +60,8 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     { key: "py", label: "Python", tone: "amber", kinds: ["Python"] }
   ];
 
-  const fold = (value) => String(value ?? "").toLocaleLowerCase("de").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss");
   const stripEmoji = (value) => String(value).replace(/^[\p{Extended_Pictographic}️‍\s]+/u, "").trim() || String(value);
   const host = (url) => { try { return new URL(url).host; } catch { return ""; } };
-  const findProject = (id) => projects().find((candidate) => candidate.id === id) || null;
 
   function titleParts(project) {
     const clean = stripEmoji(project.name);
@@ -99,26 +96,6 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
   }
 
-  // Treffer im Namen hervorheben. Nur wenn das Falten die Länge nicht ändert (ß), sonst ohne Markierung.
-  function highlight(text, words) {
-    if (!words.length) return esc(text);
-    const folded = fold(text);
-    if (folded.length !== text.length) return esc(text);
-    const marks = new Array(text.length).fill(false);
-    for (const word of words) {
-      const index = folded.indexOf(word);
-      if (index >= 0) for (let i = index; i < index + word.length; i += 1) marks[i] = true;
-    }
-    let html = "";
-    let open = false;
-    for (let i = 0; i < text.length; i += 1) {
-      if (marks[i] && !open) { html += "<mark>"; open = true; }
-      if (!marks[i] && open) { html += "</mark>"; open = false; }
-      html += esc(text[i]);
-    }
-    return open ? `${html}</mark>` : html;
-  }
-
   function icon(project, title, dot, size = "") {
     const ring = dot === "run" || dot === "busy" ? `<span class="launcher-ring ${dot}" aria-hidden="true"></span>` : "";
     const mark = dot ? `<span class="launcher-dot ${dot}" aria-hidden="true"></span>` : "";
@@ -132,8 +109,11 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   function item(project, words) {
     const { title, sub } = titleParts(project);
     const [dot, dotLabel] = state(project);
-    return `<li><button type="button" class="launcher-item" data-launch="${esc(project.id)}" aria-haspopup="menu" aria-label="${esc([project.name, dotLabel].filter(Boolean).join(" · "))}">
-      ${icon(project, title, dot)}<span class="launcher-text"><span class="launcher-name">${highlight(title, words)}</span><span class="launcher-sub">${esc(sub)}</span></span>
+    const star = isFavorite(project.id) ? '<i class="fa-solid fa-star launcher-star" aria-hidden="true"></i>' : "";
+    const live = project.launchers.find((entry) => entry.runtime.status === "running");
+    const detail = live ? host(live.runtime.url) || live.name : sub;
+    return `<li><button type="button" class="launcher-item" data-launch="${esc(project.id)}" aria-haspopup="dialog" aria-label="${esc([project.name, star && "Favorit", dotLabel].filter(Boolean).join(" · "))}">
+      ${icon(project, title, dot)}<span class="launcher-text"><span class="launcher-name">${star}${highlight(title, words, esc)}</span><span class="launcher-sub${live ? " live" : ""}">${highlight(detail, words, esc)}</span></span>
     </button></li>`;
   }
 
@@ -145,12 +125,6 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     for (const project of list) (groups.find((group) => group.kinds.includes(project.kind)) || rest).items.push(project);
     // Große Gruppen zuerst: das Layout setzt sie auf die erste Bahn, nah am Planeten.
     return [...groups, rest].filter((group) => group.items.length).sort((a, b) => b.items.length - a.items.length);
-  }
-
-  function matches(project, words) {
-    if (!words.length) return true;
-    const haystack = fold([project.name, project.description, project.kind, project.relativePath, project.category, host(project.defaultUrl), ...project.technologies].join(" "));
-    return words.every((word) => haystack.includes(word));
   }
 
   // ───── Layout: Gruppen auf Bahnen um den Planeten ─────
@@ -305,28 +279,39 @@ export function createLauncher({ projects, everything, signals, total, heading, 
 
   function signalsMarkup(list, words, quiet) {
     signalActs = new Map();
-    const cards = list.map((signal, index) => {
-      if (signal.action) signalActs.set(String(index), signal.action.run);
+    const cards = list.map((signal) => {
       const project = signal.project;
+      const key = project?.id || "stack";
+      if (signal.action) signalActs.set(key, signal.action.run);
       const mark = project ? icon(project, titleParts(project).title, state(project)[0]) : `<span class="launcher-signal-glyph" aria-hidden="true">${fa(signal.icon || "triangle-exclamation")}</span>`;
-      const text = `<span class="launcher-signal-text"><span class="launcher-signal-kind">${esc(signal.kind)}</span><b>${project ? highlight(titleParts(project).title, words) : esc(signal.title)}</b><small>${esc(signal.text)}</small></span>`;
+      const text = `<span class="launcher-signal-text"><span class="launcher-signal-kind">${esc(signal.kind)}</span><b>${project ? highlight(titleParts(project).title, words, esc) : esc(signal.title)}</b><small>${esc(signal.text)}</small></span>`;
       const main = project
-        ? `<button type="button" class="launcher-signal-main" data-launch="${esc(project.id)}" aria-haspopup="menu" aria-label="${esc(`${project.name} · ${signal.kind}`)}">${mark}${text}</button>`
+        ? `<button type="button" class="launcher-signal-main" data-launch="${esc(project.id)}" aria-haspopup="dialog" aria-label="${esc(`${project.name} · ${signal.kind}`)}">${mark}${text}</button>`
         : `<div class="launcher-signal-main">${mark}${text}</div>`;
-      const act = signal.action ? `<button type="button" class="launcher-signal-act" data-signal="${index}" ${signal.action.busy ? "disabled" : ""}>${esc(signal.action.label)}</button>` : "";
+      const act = signal.action ? `<button type="button" class="launcher-signal-act" data-signal="${esc(key)}" ${signal.action.busy ? "disabled" : ""}>${esc(signal.action.label)}</button>` : "";
       // Die Farbe kommt über eine Klasse: Inline-Stile im Markup lässt die Content-Security-Policy nicht zu.
       return `<article class="launcher-signal tone-${esc(signal.tone)}">${main}${act}</article>`;
     }).join("");
-    const rest = quiet.map((project) => `<button type="button" class="launcher-quiet" data-launch="${esc(project.id)}" aria-haspopup="menu" title="${esc(project.name)}" aria-label="${esc(project.name)}">${icon(project, titleParts(project).title, "")}</button>`).join("");
+    const rest = quiet.map((project) => `<button type="button" class="launcher-quiet" data-launch="${esc(project.id)}" aria-haspopup="dialog" title="${esc(project.name)}" aria-label="${esc(project.name)}">${icon(project, titleParts(project).title, "")}</button>`).join("");
     const note = quiet.length ? `<p class="launcher-quiet-note">${quiet.length === 1 ? "1 Projekt ist ruhig" : `${quiet.length} Projekte sind ruhig`}</p>` : "";
-    return `<div class="launcher-signals">${cards}${rest}</div>${note}`;
+    const others = rest ? `<div class="launcher-others">${note}${rest}</div>` : "";
+    return `<div class="launcher-signals">${cards}</div>${others}`;
   }
 
   function layoutSignals() {
     const cards = [...atlas.querySelectorAll(".launcher-signal")];
     const quiet = [...atlas.querySelectorAll(".launcher-quiet")];
     atlas.style.removeProperty("--ls");
-    if (!wide.matches) {
+    const right = innerWidth - L.right;
+    const height = innerHeight - L.top - L.bottom;
+    let radius = planet.r + BASE.margin;
+    const perRing = Math.max(1, Math.floor((height + CARD.gap) / (CARD.height + CARD.gap)));
+    const perQuiet = Math.max(1, Math.floor(height / QUIET.step));
+    const cardWidth = Math.ceil(cards.length / perRing) * (CARD.width + CARD.ring);
+    const quietWidth = Math.ceil(quiet.length / perQuiet) * QUIET.ring;
+    // Bei zu vielen Karten würde die nächste Bahn rechts aus dem Fenster fallen.
+    // Dann erhalten auch die ruhigen Projekte einen Platz im scrollbaren Raster.
+    if (!wide.matches || planet.cx + radius + cardWidth + quietWidth > right) {
       atlas.classList.remove("placed");
       atlas.style.height = "";
       drawOrbits([]);
@@ -334,13 +319,9 @@ export function createLauncher({ projects, everything, signals, total, heading, 
       return;
     }
     atlas.classList.add("placed");
-    const right = innerWidth - L.right;
-    const height = innerHeight - L.top - L.bottom;
     const atlasTop = atlas.getBoundingClientRect().top + root.scrollTop;
     const paths = [];
-    let radius = planet.r + BASE.margin;
     let bottom = 0;
-    const perRing = Math.max(1, Math.floor((height + CARD.gap) / (CARD.height + CARD.gap)));
     for (let start = 0; start < cards.length; start += perRing) {
       const ring = cards.slice(start, start + perRing);
       let y = L.top + Math.max(0, (height - ring.length * (CARD.height + CARD.gap) + CARD.gap) / 2);
@@ -356,15 +337,12 @@ export function createLauncher({ projects, everything, signals, total, heading, 
       bottom = Math.max(bottom, y - CARD.gap);
       radius += CARD.width + CARD.ring;
     }
-    // Ruhige Projekte: so viele Bahnen, wie rechts noch Platz ist.
-    const perQuiet = Math.max(1, Math.floor(height / QUIET.step));
     let placed = 0;
-    while (placed < quiet.length && planet.cx + radius + QUIET.size <= right) {
+    while (placed < quiet.length) {
       const ring = quiet.slice(placed, placed + perQuiet);
       let y = L.top + (height - ring.length * QUIET.step) / 2 + (QUIET.step - QUIET.size) / 2;
       paths.push({ radius: radius + QUIET.size / 2, nodes: [] });
       for (const node of ring) {
-        node.hidden = false;
         node.style.left = `${arcX(radius, y + QUIET.size / 2).toFixed(1)}px`;
         node.style.top = `${(y - atlasTop).toFixed(1)}px`;
         y += QUIET.step;
@@ -372,7 +350,6 @@ export function createLauncher({ projects, everything, signals, total, heading, 
       placed += ring.length;
       radius += QUIET.ring;
     }
-    for (const node of quiet.slice(placed)) node.hidden = true;
     atlas.style.height = `${Math.max(0, Math.round(bottom + L.bottom - atlasTop))}px`;
     drawOrbits(bottom + L.bottom <= innerHeight ? paths : []);
   }
@@ -446,6 +423,8 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     for (const [key, { rect, node }] of before) {
       if (seen.has(key) || !key.startsWith("i:")) continue;
       const ghost = node.cloneNode(true);
+      ghost.inert = true;
+      delete ghost.dataset.launch;
       ghost.classList.add("launcher-ghost");
       ghost.style.left = `${rect.left - atlasRect.left}px`;
       ghost.style.top = `${rect.top - atlasRect.top}px`;
@@ -516,24 +495,40 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   }
 
   // ───── Zeichnen ─────
+  function emptyView(message) {
+    const hasProjects = total() > 0;
+    return `<div class="launcher-empty">
+      <div class="empty-glyph" aria-hidden="true"><span></span></div>
+      <p>${esc(message)}</p>
+      <button type="button" class="wb-btn" data-launcher-reset>${hasProjects ? "Alle Projekte zeigen" : "Workspace auswählen"}</button>
+    </div>`;
+  }
+
   function render() {
     if (!active) return;
-    const words = fold(input.value.trim()).split(/\s+/).filter(Boolean);
+    if (input.value !== query()) input.value = query();
+    const words = searchWords(input.value);
     const all = projects();
-    const visible = all.filter((project) => matches(project, words));
-    firstId = words.length ? visible[0]?.id ?? null : null;
+    const visible = rankProjects(all, words);
+    const firstId = words.length ? visible[0]?.id : null;
     let html;
-    if (title.textContent !== heading()) title.textContent = heading();
+    if (title.textContent !== heading()) {
+      title.textContent = heading();
+      root.scrollTop = 0;
+    }
     const signalList = signals?.() || null;
     if (signalList) {
-      const ids = new Set(visible.map((project) => project.id));
-      const shown = signalList.filter((signal) => signal.project ? ids.has(signal.project.id) : !words.length);
-      const involved = new Set(signalList.filter((signal) => signal.project).map((signal) => signal.project.id));
-      html = shown.length ? signalsMarkup(shown, words, words.length ? [] : everything().filter((project) => !involved.has(project.id)))
-        : `<p class="launcher-empty">${words.length ? `Nichts gefunden für „${esc(input.value.trim())}“.` : "Alles ruhig. Gerade braucht dich nichts."}</p>`;
+      const byProject = new Map(signalList.map((signal) => [signal.project?.id, signal]));
+      const shown = words.length ? visible.map((project) => byProject.get(project.id)).filter(Boolean) : signalList;
+      html = shown.length ? signalsMarkup(shown, words, words.length ? [] : everything().filter((project) => !byProject.has(project.id)))
+        : emptyView(words.length ? `Nichts gefunden für „${input.value.trim()}“.` : "Alles ruhig. Gerade braucht dich nichts.");
     }
-    else if (!all.length) html = `<p class="launcher-empty">${total() ? "Hier ist gerade nichts." : "Noch keine Projekte im Workspace."}</p>`;
-    else if (!visible.length) html = `<p class="launcher-empty">Nichts gefunden für „${esc(input.value.trim())}“.</p>`;
+    else if (!all.length) {
+      const current = root.querySelector('[data-quick-filter][aria-pressed="true"]')?.dataset.quickFilter;
+      const hints = { favorites: "Mit dem Stern im Projektmenü legst du Favoriten an.", running: "Gerade läuft kein Projekt.", recent: "Hier erscheinen deine zuletzt geöffneten Projekte." };
+      html = emptyView(!total() ? "Noch keine Projekte im Workspace." : hints[current] || "Hier ist gerade nichts.");
+    }
+    else if (!visible.length) html = emptyView(`Nichts gefunden für „${input.value.trim()}“.`);
     else {
       const groups = groupsFor(visible);
       // Bei einer Suche steht der erste Treffer auch optisch vorn: seine Gruppe zuerst.
@@ -546,14 +541,20 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     if (html !== lastHtml) {
       // Die Welle wartet, bis Projekte da sind (beim Laden der Seite kommen sie erst nach dem Öffnen).
       const wave = entrance && visible.length > 0;
-      const before = wave ? new Map() : snapshot();
+      const before = wave || calm.matches ? new Map() : snapshot();
+      const focused = atlas.contains(document.activeElement) ? document.activeElement.dataset : null;
       atlas.innerHTML = html;
       lastHtml = html;
       layout();
+      if (focused) {
+        const key = focused.signal ? "signal" : "launch";
+        const target = focused[key] && atlas.querySelector(`[data-${key}="${CSS.escape(focused[key])}"]:enabled`);
+        (target || input).focus({ preventScroll: true });
+      }
       if (wave) { animateEntrance(); entrance = false; }
       else animateChange(before);
     }
-    atlas.querySelectorAll(".launcher-item.first").forEach((node) => node.classList.remove("first"));
+    atlas.querySelectorAll("[data-launch].first").forEach((node) => node.classList.remove("first"));
     if (firstId) atlas.querySelector(`[data-launch="${CSS.escape(firstId)}"]`)?.classList.add("first");
     count.textContent = words.length ? `${visible.length} von ${all.length}` : "";
     renderStatus(all);
@@ -565,7 +566,8 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     const dirty = all.filter((project) => project.git?.changedFiles).length;
     const ahead = all.filter((project) => project.git?.ahead).length;
     const part = (kind, value, label) => value ? `<span class="${kind}"><i></i><b>${value}</b> ${label}</span>` : "";
-    const html = `<span>${all.length === total() ? `${all.length} Projekte` : `${all.length} von ${total()} Projekten`}</span>${part("run", running, running === 1 ? "läuft" : "laufen")}${part("dirty", dirty, "mit Änderungen")}${part("ahead", ahead, "ungepusht")}`;
+    const size = all.length === total() ? (all.length === 1 ? "1 Projekt" : `${all.length} Projekte`) : `${all.length} von ${total()} Projekten`;
+    const html = `<span>${size}</span>${part("dirty", dirty, "geändert")}${part("ahead", ahead, "ungepusht")}`;
     if (status.innerHTML !== html) status.innerHTML = html;
     // Laufende Projekte bringen mehr Licht in die Fäden.
     scene?.energy(running / 3);
@@ -760,7 +762,7 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   }
 
   function closeMenu({ restoreFocus = true } = {}) {
-    if (pop.hidden) return;
+    if (!menuProjectId) return;
     const anchorId = menuProjectId;
     const finish = () => {
       pop.hidden = true;
@@ -785,11 +787,12 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   function refreshMenu() {
     if (!menuProjectId) return;
     const project = findProject(menuProjectId);
-    if (!project) { closeMenu({ restoreFocus: false }); return; }
     const anchor = atlas.querySelector(`[data-launch="${CSS.escape(menuProjectId)}"]`);
-    if (anchor && anchor !== menuAnchor) { menuAnchor = anchor; anchor.classList.add("menu-open"); }
+    if (!project || !anchor) { closeMenu({ restoreFocus: pop.contains(document.activeElement) }); return; }
+    const moved = anchor !== menuAnchor;
+    if (moved) { menuAnchor = anchor; anchor.classList.add("menu-open"); }
     const html = menuMarkup(project);
-    if (html === menuHtml) return;
+    if (html === menuHtml) { if (moved) placeMenu(); return; }
     const focused = document.activeElement?.closest?.("[data-act]")?.dataset.act;
     const scroll = pop.querySelector(".lm-scroll")?.scrollTop || 0;
     menuHtml = html;
@@ -867,10 +870,6 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     if (document.hidden) scene?.stop();
     else scene?.start();
   });
-  calm.addEventListener?.("change", () => {
-    scene?.setCalm(calm.matches);
-    scene?.start();
-  });
 
   // ───── Tastatur in der Übersicht ─────
   // Pfeiltasten wandern zum nächsten Projekt in dieser Richtung, egal in welcher Gruppe es liegt.
@@ -900,6 +899,11 @@ export function createLauncher({ projects, everything, signals, total, heading, 
   }
 
   atlas.addEventListener("click", (event) => {
+    if (event.target.closest("[data-launcher-reset]")) {
+      if (!total()) onWorkspace();
+      else { onReset(); input.focus({ preventScroll: true }); }
+      return;
+    }
     const signal = event.target.closest("[data-signal]");
     if (signal) { signalActs.get(signal.dataset.signal)?.(); return; }
     const target = event.target.closest("[data-launch]");
@@ -923,24 +927,40 @@ export function createLauncher({ projects, everything, signals, total, heading, 
     if (next) { closeMenu({ restoreFocus: false }); next.focus(); }
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") input.focus();
   });
-  input.addEventListener("input", () => { closeMenu({ restoreFocus: false }); render(); });
+  function search() {
+    closeMenu({ restoreFocus: false });
+    onQuery(input.value);
+    root.scrollTop = 0;
+    render();
+  }
+  input.addEventListener("input", search);
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (firstId || (!input.value && atlas.querySelector("[data-launch]")))) {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      const target = atlas.querySelector("[data-launch].first") || atlas.querySelector("[data-launch]:not(.launcher-quiet)");
+      if (!target) return;
       event.preventDefault();
-      const id = firstId || atlas.querySelector("[data-launch]").dataset.launch;
+      const id = target.dataset.launch;
       if (event.metaKey || event.ctrlKey) { runPrimary(id); return; }
-      openMenu(id, atlas.querySelector(`[data-launch="${CSS.escape(id)}"]`));
+      openMenu(id, target);
       return;
     }
-    if (event.key === "Escape" && input.value) { event.preventDefault(); input.value = ""; render(); }
     if (event.key === "ArrowDown" || event.key === "ArrowRight" && input.selectionStart === input.value.length) {
       event.preventDefault();
-      (atlas.querySelector(".launcher-item.first") || atlas.querySelector(".launcher-item"))?.focus();
+      (atlas.querySelector("[data-launch].first") || atlas.querySelector("[data-launch], [data-signal]:enabled, [data-launcher-reset]"))?.focus();
     }
   });
   // Tippen irgendwo landet im Suchfeld, / springt hinein. Bei offenem Menü lösen Buchstaben dessen Kürzel aus.
   root.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
     if (event.key === "Escape" && menuProjectId && !pop.contains(event.target)) { event.preventDefault(); event.stopPropagation(); closeMenu(); return; }
+    if (event.key === "Escape" && input.value) {
+      event.preventDefault();
+      input.value = "";
+      search();
+      input.focus({ preventScroll: true });
+      return;
+    }
     if (event.target === input || pop.contains(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
     if (menuProjectId && event.key.length === 1 && shortcut(event.key.toLowerCase())) { event.preventDefault(); return; }
     if (event.key === "/") { event.preventDefault(); input.focus(); return; }

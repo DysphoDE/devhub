@@ -6,8 +6,9 @@ import test from "node:test";
 import { ProcessManager } from "../src/process-manager.js";
 import type { LauncherDefinition } from "../src/types.js";
 
-test("startet einen Prozess, erkennt seine URL und beendet ihn", async () => {
+test("startet einen Prozess, erkennt seine URL und beendet ihn", async (t) => {
   const manager = new ProcessManager();
+  t.after(() => manager.stopAll());
   const launcher: LauncherDefinition = {
     id: "test-launcher",
     projectId: "test-project",
@@ -29,14 +30,16 @@ test("startet einen Prozess, erkennt seine URL und beendet ihn", async () => {
   assert.equal(running.status, "running");
   assert.ok(running.pid);
 
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  // Unter Last kann der Kindprozess später zur ersten Ausgabe kommen.
+  for (let attempt = 0; attempt < 150 && !manager.getSnapshot(launcher.id).url; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   assert.equal(manager.getSnapshot(launcher.id).url, "http://localhost:43123/");
   assert.ok(manager.getLogs(launcher.id).some((entry) => entry.text.includes("ready at")));
 
   await manager.stop(launcher.id);
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.ok(["stopped", "stopping"].includes(manager.getSnapshot(launcher.id).status));
-  await manager.stopAll();
 });
 
 test("startet Batchdateien aus Windows-Pfaden mit Leerzeichen", { skip: process.platform !== "win32" }, async () => {

@@ -104,6 +104,7 @@ body.list-open .list-keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margi
 .wb-row.focus .wb-when { color: var(--l-ink); }
 .wb-row-act { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wb-row-act .wb-btn { height: 34px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; }
+.wb-row-act .wb-star[aria-pressed="true"] { color: #ffcd67; }
 
 .wb-git-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .wb-git { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; color: var(--l-muted); font-size: 12px; }
@@ -342,22 +343,46 @@ button.wb-script-meta:hover { text-decoration-color: currentColor; }
 .wb-svc-route a:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 /* ───── Befehlspalette ───── */
-.wb-palette { width: min(640px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 120px)); margin: 12vh auto auto; padding: 0; border: 1px solid var(--l-line); border-radius: 22px; background: var(--l-glass-solid); color: var(--l-text); box-shadow: 0 50px 120px -30px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .1); overflow: hidden; }
+.wb-palette { width: min(660px, calc(100vw - 24px)); max-width: none; max-height: min(660px, 85dvh); margin: min(9dvh, 85px) auto auto; padding: 0; border: 1px solid var(--l-line); border-radius: 22px; background: var(--l-glass-solid); color: var(--l-text); box-shadow: 0 50px 120px -30px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .1); overflow: hidden; }
 .wb-palette[open] { display: flex; flex-direction: column; }
 .wb-palette::backdrop { background: rgba(5, 6, 10, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.wb-palette-q { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--l-hair); color: var(--l-muted); }
+.wb-palette-q { display: flex; align-items: center; gap: 12px; padding: 15px 18px 12px; color: var(--l-muted); }
 .wb-palette-q input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--l-ink); font: 400 16px/1.4 var(--font-ui); }
 .wb-palette-q input::placeholder { color: var(--l-quiet); }
 .wb-palette kbd { padding: 3px 5px; border: 1px solid var(--l-line); border-bottom-width: 2px; border-radius: 6px; background: var(--l-fill); color: var(--l-muted); font: 500 11px/1 var(--font-ui); }
-.wb-palette-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.wb-palette-q button, .wb-palette-scopes button { border: 0; background: var(--l-fill); color: var(--l-muted); border-radius: 999px; cursor: pointer; font: 520 13px var(--font-ui); }
+.wb-palette-q button { width: 30px; height: 30px; }
+.wb-palette-scopes { display: flex; gap: 5px; padding: 0 16px 13px; border-bottom: 1px solid var(--l-hair); }
+.wb-palette-scopes button { height: 30px; padding: 0 14px; }
+.wb-palette-scopes button:hover, .wb-palette-q button:hover { color: var(--l-ink); background: var(--l-hover); }
+.wb-palette-scopes [aria-pressed="true"] { color: var(--l-on-light); background: var(--l-light); }
+.wb-palette-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; }
 .wb-palette-group { margin: 0; padding: 12px 12px 5px; color: var(--l-muted); font: 650 11px/1.4 var(--font-ui); letter-spacing: .09em; text-transform: uppercase; }
-.wb-palette-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--l-text); font: 400 14px/1.35 var(--font-ui); text-align: left; cursor: pointer; }
-.wb-palette-item > i { color: var(--l-quiet); text-align: center; }
+.wb-palette-item { display: grid; grid-template-columns: 31px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--l-text); font: 400 14px/1.35 var(--font-ui); text-align: left; cursor: pointer; }
+.wb-palette-group span { padding-left: 4px; color: var(--l-quiet); font-variant-numeric: tabular-nums; }
+.wb-palette-item > i { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 10px; color: var(--l-muted); background: var(--l-fill); }
+.wb-palette-item .launcher-icon { width: 31px; height: 31px; border-radius: 10px; font-size: 12px; }
+.wb-palette-item .launcher-icon:not(.raster) img { width: 22px; height: 22px; }
+.wb-palette-item .launcher-ring { display: none; }
+.wb-palette-item.more { padding-block: 4px; color: var(--l-ahead-ink); font-size: 13px; }
+.wb-palette-item.more > i { height: 27px; background: none; color: inherit; }
+.wb-palette-item small.live { color: var(--l-run-ink); }
 .wb-palette-item small { max-width: 240px; overflow: hidden; color: var(--l-muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.wb-palette-item span { overflow-wrap: anywhere; }
+.wb-palette-label { overflow-wrap: anywhere; }
 .wb-palette-item mark { background: transparent; color: var(--l-ink); font-weight: 650; text-decoration: underline rgba(255, 255, 255, .45); text-underline-offset: 3px; }
 .wb-palette-item.active { background: var(--l-active); color: var(--l-ink); box-shadow: inset 0 0 0 1px var(--l-line); }
 .wb-palette-item.active > i { color: var(--l-ink); }
-.wb-palette-empty { margin: 0; padding: 26px; color: var(--l-muted); text-align: center; }
+.wb-palette-empty { margin: 0; padding: 26px; color: var(--l-muted); text-align: center; overflow-wrap: anywhere; }
 .wb-palette-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 16px; border-top: 1px solid var(--l-hair); color: var(--l-quiet); font-size: 12px; }
 .wb-palette-foot span { display: inline-flex; align-items: center; gap: 5px; }
+.wb-palette-foot > span:first-child { margin-right: auto; color: var(--l-text); }
+@media (max-width: 580px) {
+  .wb-palette { margin-top: 4dvh; max-height: 92dvh; }
+  .wb-palette-q { padding-inline: 12px; gap: 8px; }
+  .wb-palette-scopes { padding-inline: 9px; gap: 3px; }
+  .wb-palette-scopes button { flex: auto; padding: 0 3px; font-size: clamp(11px, 3.2vw, 13px); }
+  .wb-palette-item { padding-inline: 8px; gap: 3px 11px; grid-template-columns: 31px minmax(0, 1fr); }
+  .wb-palette-item > :first-child { grid-row: span 2; }
+  .wb-palette-item small { max-width: 100%; grid-column: 2; }
+  .wb-palette-foot { display: none; }
+}

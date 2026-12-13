@@ -139,21 +139,34 @@
       <header><h2 id="background-title">Hintergrund wählen</h2><button class="dialog-close" type="button" aria-label="Auswahl schließen">×</button></header>
       <div class="background-grid" role="radiogroup" aria-labelledby="background-title">
         <label><input class="sr-only" type="radio" name="background" value="orbit" checked>
-          <span class="background-card"><span class="background-preview" data-world="orbit"></span><strong>Orbit</strong><small>Nebel und Lichtfäden</small></span>
+          <span class="background-card"><span class="background-preview"></span><strong>Orbit</strong><small>Nebel und Lichtfäden</small></span>
         </label>
         <label><input class="sr-only" type="radio" name="background" value="dunes">
-          <span class="background-card"><span class="background-preview" data-world="dunes"></span><strong>Dünenlicht</strong><small>Ringe aus Sand</small></span>
+          <span class="background-card"><span class="background-preview"></span><strong>Dünenlicht</strong><small>Ringe aus Sand</small></span>
         </label>
         <label><input class="sr-only" type="radio" name="background" value="sea">
-          <span class="background-card"><span class="background-preview" data-world="sea"></span><strong>Eismeer</strong><small>Polarlicht über dem Meer</small></span>
+          <span class="background-card"><span class="background-preview"></span><strong>Eismeer</strong><small>Polarlicht über Eis</small></span>
         </label>
         <label><input class="sr-only" type="radio" name="background" value="graphite">
-          <span class="background-card"><span class="background-preview" data-world="graphite"></span><strong>Graphit</strong><small>Kugel über Höhenlinien</small></span>
+          <span class="background-card"><span class="background-preview"></span><strong>Graphit</strong><small>Silberne Höhenlinien</small></span>
         </label>
         <label><input class="sr-only" type="radio" name="background" value="bay">
-          <span class="background-card"><span class="background-preview" data-world="bay"></span><strong>Brandung</strong><small>Küste mit Leuchtturm</small></span>
+          <span class="background-card"><span class="background-preview"></span><strong>Brandung</strong><small>Küste mit Leuchtturm</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="peaks">
+          <span class="background-card"><span class="background-preview"></span><strong>Alpenglühen</strong><small>Gipfel im Abendrot</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="neon">
+          <span class="background-card"><span class="background-preview"></span><strong>Neonhafen</strong><small>Stadt am Wasser</small></span>
+        </label>
+        <label><input class="sr-only" type="radio" name="background" value="jade">
+          <span class="background-card"><span class="background-preview"></span><strong>Jadeseide</strong><small>Smaragd und Gold</small></span>
         </label>
       </div>
+      <label class="background-motion">
+        <span><strong>Hintergrund animieren</strong><small id="background-motion-hint"></small></span>
+        <input id="background-motion" type="checkbox" role="switch" aria-describedby="background-motion-hint" aria-label="Hintergrund animieren">
+      </label>
     </div>
   </dialog>
 
@@ -181,15 +194,32 @@
   </dialog>
 
   <dialog id="log-dialog" class="log-dialog" aria-labelledby="log-title">
-    <div class="log-head">
-      <div><p class="eyebrow">Live output</p><h2 id="log-title">Protokoll</h2><code id="log-command"></code></div>
-      <div class="log-head-actions">
-        <button id="restart-log" class="log-action">Neu starten</button>
-        <button id="close-log" class="dialog-close" aria-label="Protokoll schließen">×</button>
+    <header class="log-head">
+      <div class="log-heading">
+        <div class="log-caption"><span class="eyebrow">Protokoll</span><span id="log-state" role="status"></span></div>
+        <h2 id="log-title">Protokoll</h2>
+        <code id="log-command"></code>
       </div>
+      <div class="log-head-actions">
+        <button type="button" id="restart-log" class="wb-btn" aria-label="Neu starten" title="Neu starten"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i><span>Neu starten</span></button>
+        <button type="button" id="close-log" class="dialog-close" aria-label="Protokoll schließen">×</button>
+      </div>
+    </header>
+    <div class="log-tools">
+      <label class="log-search">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input id="log-filter" type="search" aria-label="Protokoll filtern" placeholder="Zeilen filtern …" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" id="log-stderr" class="wb-btn" aria-pressed="false" aria-label="Nur stderr anzeigen" title="Nur stderr anzeigen"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>stderr</button>
+      <button type="button" id="copy-log" class="wb-btn" aria-label="Sichtbare Zeilen kopieren" title="Sichtbare Zeilen kopieren" disabled><i class="fa-regular fa-copy" aria-hidden="true"></i><span>Kopieren</span></button>
     </div>
-    <pre id="log-output" class="log-output" tabindex="0"><span class="log-placeholder">Noch keine Ausgabe.</span></pre>
-    <div class="log-foot"><span><i class="live-indicator"></i><span id="log-state">gestoppt</span></span><button id="clear-log" class="text-button">Ansicht leeren</button></div>
+    <pre id="log-output" class="log-output" tabindex="0" aria-label="Prozessausgabe" autofocus></pre>
+    <footer class="log-foot">
+      <span id="log-count"></span>
+      <button type="button" id="log-jump" class="wb-btn" hidden><i class="fa-solid fa-arrow-down" aria-hidden="true"></i>Zum Ende</button>
+      <button type="button" id="clear-log" class="wb-btn ghost" aria-label="Ansicht leeren" title="Ansicht leeren"><i class="fa-solid fa-eraser" aria-hidden="true"></i><span>Ansicht leeren</span></button>
+    </footer>
+    <span id="log-notice" role="status" hidden></span>
   </dialog>
 
 
@@ -198,11 +228,18 @@
     <div class="wb-palette-q">
       <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
       <input id="palette-input" type="text" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list" aria-label="Projekt, Aktion oder Repository suchen" placeholder="Projekt, Aktion oder Repository …" autocomplete="off" spellcheck="false">
-      <kbd>esc</kbd>
+      <button id="palette-close" type="button" aria-label="Befehlspalette schließen" title="Schließen (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <div id="palette-scopes" class="wb-palette-scopes" role="group" aria-label="Suche eingrenzen">
+      <button type="button" data-scope="Alle" aria-pressed="true">Alle</button>
+      <button type="button" data-scope="Projekte" aria-pressed="false">Projekte</button>
+      <button type="button" data-scope="Aktionen" aria-pressed="false">Aktionen</button>
+      <button type="button" data-scope="Befehle" aria-pressed="false">Befehle</button>
+      <button type="button" data-scope="GitHub" aria-pressed="false" hidden>GitHub</button>
     </div>
     <div id="palette-list" class="wb-palette-list" role="listbox" aria-label="Treffer"></div>
     <footer class="wb-palette-foot">
-      <span><kbd>↵</kbd> ausführen</span>
+      <span><kbd>↵</kbd> <span id="palette-submit">Ausführen</span></span>
       <span><kbd id="palette-editor-key">⌘</kbd><kbd>↵</kbd> im Editor</span>
       <span><kbd id="palette-browser-key">⌥</kbd><kbd>↵</kbd> im Browser</span>
       <span><kbd>↑</kbd><kbd>↓</kbd> wählen</span>
@@ -215,11 +252,16 @@
         <h1>Woran arbeitest du?</h1>
         <label class="launcher-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-          <input id="launcher-input" type="search" placeholder="Projekt, Stack oder Domain …" autocomplete="off" spellcheck="false" aria-label="Projekte filtern">
+          <input id="launcher-input" type="search" placeholder="Projekt, Stack, Port …" autocomplete="off" spellcheck="false" aria-label="Projekte filtern">
           <span id="launcher-count" class="launcher-count" aria-live="polite"></span>
           <kbd>/</kbd>
         </label>
-        <p class="launcher-hint"><span><kbd>↵</kbd> Aktionen</span><span><kbd>Alt</kbd> Klick: Station</span><span><kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> direkt starten</span><span><kbd>←</kbd><kbd>→</kbd> wandern</span></p>
+        <div id="launcher-quick" class="launcher-quick" role="group" aria-label="Projekte filtern">
+          <button type="button" data-quick-filter="running" aria-pressed="false"><span><i class="fa-solid fa-play" aria-hidden="true"></i><b>0</b></span>Läuft</button>
+          <button type="button" data-quick-filter="favorites" aria-pressed="false"><span><i class="fa-solid fa-star" aria-hidden="true"></i><b>0</b></span>Favoriten</button>
+          <button type="button" data-quick-filter="recent" aria-pressed="false"><span><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><b>0</b></span>Zuletzt</button>
+        </div>
+        <p class="launcher-hint"><span><kbd>↵</kbd> Aktionen</span><span><kbd id="launcher-mod-key">⌘</kbd><kbd>↵</kbd> Direkt öffnen</span></p>
       </section>
       <div id="launcher-atlas" class="launcher-atlas"></div>
     </div>
